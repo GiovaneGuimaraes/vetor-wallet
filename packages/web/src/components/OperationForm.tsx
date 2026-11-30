@@ -1,4 +1,5 @@
 import { useState, useRef, type FormEvent } from 'react';
+import { isValidTicker, TICKER_ERROR } from '../routes/isValidTicker';
 import type { NewOperation, OperationType } from '@vetor-wallet/shared';
 import { TickerCombobox } from './TickerCombobox';
 
@@ -51,6 +52,7 @@ export function OperationForm({ onSubmit }: Props) {
     const qty = parseFloat(quantity);
     const prc = parseFloat(price);
     if (!ticker.trim()) return setError('Informe o ticker');
+    if (!isValidTicker(ticker.trim().toUpperCase())) return setError(TICKER_ERROR);
     if (isNaN(qty) || qty <= 0) return setError('Quantidade inválida');
     if (isNaN(prc) || prc <= 0) return setError('Preço inválido');
     if (!date) return setError('Informe a data');

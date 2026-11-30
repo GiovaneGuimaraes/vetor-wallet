@@ -62,6 +62,22 @@ describe('import routes — CSV SELL validation', () => {
       .send({ email: 'import-a@test.com', password: 'password123' });
   });
 
+  it('reports a malformed ticker as a line error without dropping the rest of the import', async () => {
+    const csv = [
+      'ticker,type,quantity,price,date',
+      'ITSA4F,BUY,10,10,2024-03-01', // fracionário, válido
+      'PETR.SA,BUY,10,30,2024-03-02', // pontuação — rejeitado
+      'ABCDEFGHIJ,BUY,10,30,2024-03-03', // só letras, 10 chars — rejeitado
+      'taee11,BUY,5,30,2024-03-04', // minúscula é normalizada
+    ].join('\n');
+    const res = await agentA.post('/api/import').type('text/csv').send(csv);
+    expect(res.status).toBe(200);
+    expect(res.body.imported).toBe(2);
+    expect(res.body.errors).toHaveLength(2);
+    expect(res.body.errors.map((e: { line: number }) => e.line)).toEqual([3, 4]);
+    expect(res.body.errors[0].error).toMatch(/ticker inválido/);
+  });
+
   it('rejects only the offending SELL row when it exceeds the position built from prior valid rows in the same file, importing the rest', async () => {
     const csv = [
       'ticker,type,quantity,price,date',

@@ -24,6 +24,8 @@ src/
 ├── moneyDecimalsError.ts   # mensagem — casas decimais
 ├── moneyRangeError.ts      # mensagem — limite máximo (T-065)
 ├── moneyAmountError.ts     # escolhe a mensagem certa entre as duas acima
+├── isValidTicker.ts        # formato de ticker B3 (PETR4, TAEE11, AAPL34, ITSA4F); só maiúsculas
+├── tickerError.ts          # TICKER_ERROR, mensagem pt-BR compartilhada
 └── normalizeCategory.ts    # T-028 — ver invariante abaixo
 ```
 
