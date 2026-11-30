@@ -24,6 +24,8 @@ src/
 ├── moneyDecimalsError.ts   # mensagem — casas decimais
 ├── moneyRangeError.ts      # mensagem — limite máximo (T-065)
 ├── moneyAmountError.ts     # escolhe a mensagem certa entre as duas acima
+├── isValidTicker.ts        # formato de ticker B3 validado contra a /quote/list da brapi (PETR4, TAEE11, 5PRE11, EQMA3BF); só maiúsculas; sem dígito (BOVA, SMAL) = código de índice, rejeitado
+├── tickerError.ts          # TICKER_ERROR, mensagem pt-BR compartilhada
 └── normalizeCategory.ts    # T-028 — ver invariante abaixo
 ```
 
@@ -70,6 +72,7 @@ foram replicadas por imitação:
   (`migrations.ts`) e `packages/rest-api` importam daqui. Antes da T-099a havia
   três cópias byte a byte idênticas (server, db, web); agora db e server
   compartilham a mesma função — só resta a duplicata do `web`, abaixo.
+- **Ticker tem fonte única, inclusive no web.** `isValidTicker`/`TICKER_ERROR` são consumidos pelo web via alias para o TS deste package (`vite.config.ts`, `vitest.config.ts`, `tsconfig.json`) — não há cópia. Só vale para funções puras e sem dependência, como estas.
 - **A cópia em `packages/web/src/routes/categories.ts` FICA e é esperada.**
   O navegador não consome package de backend (mesma regra de sempre — ver
   "Nota sobre helpers duplicados server ↔ web" em `docs/PACKAGES.md`). As duas

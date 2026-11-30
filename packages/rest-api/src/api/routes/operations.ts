@@ -18,7 +18,9 @@ import {
 import {
   isValidIsoDate,
   isValidMoneyAmount,
+  isValidTicker,
   moneyAmountError,
+  TICKER_ERROR,
 } from '@vetor-wallet/validation-core';
 import { log } from '../logger';
 import type { NewOperation } from '@vetor-wallet/shared';
@@ -78,6 +80,11 @@ router.post(
     }
 
     const tickerUp = ticker.trim().toUpperCase();
+    // Formato B3 validado na escrita; o que já está gravado não é tocado.
+    if (!isValidTicker(tickerUp)) {
+      res.status(400).json({ error: TICKER_ERROR });
+      return;
+    }
 
     if (type === 'SELL') {
       // A posição é a de HOJE, não a da DATA da venda — um SELL retroativo é

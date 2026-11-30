@@ -15,7 +15,9 @@ import { getUnknownTickers } from '@vetor-wallet/brapi-core';
 import {
   isValidIsoDate,
   isValidMoneyAmount,
+  isValidTicker,
   moneyAmountError,
+  TICKER_ERROR,
 } from '@vetor-wallet/validation-core';
 import type { NewOperation, CsvRowError, CsvImportResult, Operation } from '@vetor-wallet/shared';
 
@@ -56,7 +58,7 @@ function parseRows(body: string): { rows: ParsedRow[]; errors: CsvRowError[] } {
     const type = typeRaw.toUpperCase();
     const colErrors: string[] = [];
 
-    if (!ticker || !/^[A-Za-z0-9]{1,10}$/.test(ticker)) colErrors.push('ticker inválido');
+    if (!isValidTicker(ticker.toUpperCase())) colErrors.push(TICKER_ERROR);
     if (type !== 'BUY' && type !== 'SELL') colErrors.push('tipo deve ser BUY ou SELL');
     const quantity = parseFloat(quantityStr);
     if (!Number.isFinite(quantity) || quantity <= 0) colErrors.push('quantidade inválida');

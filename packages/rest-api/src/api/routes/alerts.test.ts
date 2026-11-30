@@ -68,6 +68,17 @@ describe('alerts routes', () => {
     expect(res.status).toBe(401);
   });
 
+  it.each(['PETR 4', 'PETR4.SA', 'PETR', 'TEXTO LONGO QUALQUER'])(
+    'rejects malformed ticker %j (400, pt-BR)',
+    async (ticker) => {
+      const res = await agentA
+        .post('/api/alerts')
+        .send({ ticker, type: 'PRICE_ABOVE', threshold: 30 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/ticker inválido/i);
+    }
+  );
+
   it('rejects creation with empty ticker (400)', async () => {
     const res = await agentA
       .post('/api/alerts')

@@ -70,6 +70,35 @@ describe('operations routes — SELL validation', () => {
     return { agent, userId: reg.body.id as number };
   }
 
+  it.each(['PETR 4', 'PETR4.SA', 'PETR', 'ISTO E UM TEXTO LONGO', 'PE;TR4'])(
+    'rejects malformed ticker %j (400, pt-BR) and writes nothing',
+    async (ticker) => {
+      const { agent } = await newAgent();
+      const res = await agent
+        .post('/api/operations')
+        .send({ ticker, type: 'BUY', quantity: 1, price: 10, date: '2024-01-01' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/ticker inválido/i);
+      expect((await agent.get('/api/operations')).body).toHaveLength(0);
+    }
+  );
+
+  it('accepts and normalizes B3 formats (lowercase, fractional, unit, BDR)', async () => {
+    const { agent } = await newAgent();
+    for (const [sent, stored] of [
+      [' petr4 ', 'PETR4'],
+      ['ITSA4F', 'ITSA4F'],
+      ['TAEE11', 'TAEE11'],
+      ['AAPL34', 'AAPL34'],
+    ]) {
+      const res = await agent
+        .post('/api/operations')
+        .send({ ticker: sent, type: 'BUY', quantity: 1, price: 10, date: '2024-01-01' });
+      expect(res.status).toBe(201);
+      expect(res.body.ticker).toBe(stored);
+    }
+  });
+
   it('rejects SELL for a ticker with no position at all (400)', async () => {
     const { agent } = await newAgent();
     const res = await agent

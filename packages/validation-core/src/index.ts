@@ -6,3 +6,5 @@ export { moneyDecimalsError } from './moneyDecimalsError';
 export { moneyRangeError } from './moneyRangeError';
 export { moneyAmountError } from './moneyAmountError';
 export { normalizeCategory } from './normalizeCategory';
+export { isValidTicker } from './isValidTicker';
+export { TICKER_ERROR } from './tickerError';
