@@ -13,9 +13,11 @@ import type { ShellContext } from '../layout/ShellContext';
  */
 
 const calls: string[] = [];
+let operationsGate: Promise<void> = Promise.resolve();
 vi.mock('../api', () => ({
   getOperations: async () => {
     calls.push('operations');
+    await operationsGate;
     return [];
   },
   createOperation: async () => ({}),
@@ -74,6 +76,7 @@ vi.mock('../layout/ShellContext', async () => {
 
 import { DashboardPage } from './DashboardPage';
 import { tickerHistoryLoader } from '../components/tickerHistory';
+import { resetMarketTodayCache } from '../components/marketTodayCache';
 
 function LocationProbe() {
   const loc = useLocation();
@@ -91,6 +94,7 @@ function renderAt(url: string) {
 
 beforeEach(() => {
   calls.length = 0;
+  operationsGate = Promise.resolve();
   shellContext = {
     wallet: null,
     walletLoaded: true,
@@ -103,6 +107,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   tickerHistoryLoader.reset();
+  resetMarketTodayCache();
 });
 
 describe('DashboardPage — abas', () => {
@@ -163,6 +168,33 @@ describe('DashboardPage — abas', () => {
     expect(screen.getByRole('tab', { name: 'Carteira' }).getAttribute('aria-selected')).toBe(
       'true'
     );
+  });
+
+  it('abrir direto em ?aba=mercado só pede histórico depois de walletLoaded && !loadingData', async () => {
+    let release!: () => void;
+    operationsGate = new Promise<void>((res) => (release = res));
+    shellContext = { ...shellContext, walletLoaded: false };
+    const tree = (
+      <MemoryRouter initialEntries={['/investimentos/acoes?aba=mercado']}>
+        <DashboardPage />
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree);
+    // a lista do mercado não espera a carteira…
+    await waitFor(() => expect(calls).toContain('marketToday'));
+    await new Promise((r) => setTimeout(r, 20));
+    // …mas os históricos esperam: carteira não carregou e operações em voo
+    expect(calls.some((c) => c.startsWith('history:'))).toBe(false);
+
+    // carteira carregou, operações ainda em voo (loadingData): continua esperando
+    shellContext = { ...shellContext, walletLoaded: true };
+    rerender(tree);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.some((c) => c.startsWith('history:'))).toBe(false);
+
+    // operações chegaram: agora sim
+    release();
+    await waitFor(() => expect(calls).toContain('history:^BVSP'));
   });
 
   it('setas, Home e End movem a seleção (roving tabindex)', async () => {

@@ -103,6 +103,21 @@ describe('getMarketUniverse', () => {
     expect(a).toBe(b);
   });
 
+  it('erro com chamadas concorrentes e cache frio não deixa o inflight preso', async () => {
+    const failing = failFetch();
+    vi.stubGlobal('fetch', failing);
+    const results = await Promise.allSettled([getMarketUniverse(1000), getMarketUniverse(1000)]);
+    expect(results.map((x) => x.status)).toEqual(['rejected', 'rejected']);
+    expect(failing).toHaveBeenCalledTimes(1); // as duas dividiram o mesmo pedido
+
+    // a próxima chamada refaz o fetch (não herda a promise rejeitada)
+    const ok = okFetch();
+    vi.stubGlobal('fetch', ok);
+    const next = await getMarketUniverse(2000);
+    expect(ok).toHaveBeenCalledTimes(1);
+    expect(next.fetchedAt).toBe(2000);
+  });
+
   it('sem cache e com a brapi fora, lança', async () => {
     vi.stubGlobal('fetch', failFetch());
     await expect(getMarketUniverse()).rejects.toThrow();

@@ -24,6 +24,7 @@ vi.mock('../api', () => ({
 
 import { MarketToday } from './MarketToday';
 import { tickerHistoryLoader } from './tickerHistory';
+import { MARKET_TODAY_CLIENT_TTL_MS, resetMarketTodayCache } from './marketTodayCache';
 
 const noop = () => {};
 
@@ -62,6 +63,8 @@ const response = (over: Partial<MarketTodayResponse> = {}): MarketTodayResponse 
 
 afterEach(() => {
   cleanup();
+  resetMarketTodayCache();
+  vi.useRealTimers();
   tickerHistoryLoader.reset();
   histories = {};
   historyCalls.length = 0;
@@ -181,5 +184,58 @@ describe('MarketToday', () => {
     rerender(<MarketToday positions={[]} onSelectTicker={noop} chartsEnabled />);
     await screen.findByRole('img', { name: 'UPAA3: alta no último mês' });
     expect(historyCalls).toContain('UPAA3');
+  });
+
+  describe('cache no cliente (trocar de aba não refaz a chamada)', () => {
+    it('remontar dentro do TTL reaproveita o dado, sem novo GET e sem piscar "Carregando"', async () => {
+      let n = 0;
+      impl = async () => {
+        n++;
+        return response();
+      };
+      const first = render(<MarketToday positions={[]} onSelectTicker={noop} />);
+      await screen.findByText('UPAA3');
+      first.unmount();
+
+      render(<MarketToday positions={[]} onSelectTicker={noop} />);
+      expect(screen.getByText('UPAA3')).toBeTruthy(); // síncrono
+      expect(screen.queryByText('Carregando mercado…')).toBeNull();
+      expect(n).toBe(1);
+    });
+
+    it('depois do TTL refaz a chamada', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      let n = 0;
+      impl = async () => {
+        n++;
+        return response();
+      };
+      const first = render(<MarketToday positions={[]} onSelectTicker={noop} />);
+      await screen.findByText('UPAA3');
+      first.unmount();
+
+      vi.setSystemTime(Date.now() + MARKET_TODAY_CLIENT_TTL_MS + 1);
+      render(<MarketToday positions={[]} onSelectTicker={noop} />);
+      await waitFor(() => expect(n).toBe(2));
+    });
+
+    it('erro não fica em cache: remontar tenta de novo', async () => {
+      let n = 0;
+      impl = async () => {
+        n++;
+        throw new Error('fora');
+      };
+      const first = render(<MarketToday positions={[]} onSelectTicker={noop} />);
+      await screen.findByRole('alert');
+      first.unmount();
+
+      impl = async () => {
+        n++;
+        return response();
+      };
+      render(<MarketToday positions={[]} onSelectTicker={noop} />);
+      await screen.findByText('UPAA3');
+      expect(n).toBe(2);
+    });
   });
 });
