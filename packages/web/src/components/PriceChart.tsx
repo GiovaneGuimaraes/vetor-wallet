@@ -176,7 +176,7 @@ export function PriceChart({
           y={avgY - 4}
           textAnchor="end"
           fontSize={11}
-          stroke="var(--card-1)"
+          stroke="var(--chart-halo)"
           strokeWidth={3}
           paintOrder="stroke"
           strokeLinejoin="round"
@@ -200,7 +200,7 @@ export function PriceChart({
               y={valueLabelY}
               textAnchor={anchor}
               fontSize={11}
-              stroke="var(--card-1)"
+              stroke="var(--chart-halo)"
               strokeWidth={3}
               paintOrder="stroke"
               strokeLinejoin="round"
@@ -213,7 +213,7 @@ export function PriceChart({
               y={viewHeight - 6}
               textAnchor={anchor}
               fontSize={11}
-              stroke="var(--card-1)"
+              stroke="var(--chart-halo)"
               strokeWidth={3}
               paintOrder="stroke"
               strokeLinejoin="round"

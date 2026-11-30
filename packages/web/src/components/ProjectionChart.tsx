@@ -200,7 +200,7 @@ export function ProjectionChart({
               y={labelY}
               textAnchor={anchor}
               fontSize={11}
-              stroke="var(--card-1)"
+              stroke="var(--chart-halo)"
               strokeWidth={3}
               paintOrder="stroke"
               strokeLinejoin="round"

@@ -51,6 +51,9 @@
 
   --card-1: #ffffff;
   --card-2: #fafafa;
+  /* Halo dos rótulos dos gráficos SVG: a cor de fundo do card onde o gráfico mora
+     (`.vw-form-card` = card-1 chapado). `.vw-modal` redefine — o fundo dele é gradiente. */
+  --chart-halo: var(--color-card-1);
   --raised-rgb: 235, 235, 232;
   --edge-rgb: 180, 180, 175;
   --accent-rgb: 20, 20, 20;

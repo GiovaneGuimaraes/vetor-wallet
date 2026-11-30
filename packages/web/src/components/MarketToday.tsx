@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MarketQuote, MarketTodayResponse } from '@vetor-wallet/shared';
-import { getMarketToday } from '../api';
 import {
   changeTone,
   formatAsOf,
@@ -12,6 +11,7 @@ import {
 import { IBOV_TICKER } from '../routes/stockCharts';
 import { IbovespaCard } from './IbovespaCard';
 import { TickerSparkline } from './TickerSparkline';
+import { loadMarketToday, peekMarketToday } from './marketTodayCache';
 
 type Tab = 'gainers' | 'losers' | 'mostTraded';
 
@@ -42,18 +42,19 @@ export function MarketToday({
    */
   chartsEnabled?: boolean;
 }) {
-  const [data, setData] = useState<MarketTodayResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Aba reaberta dentro do TTL: já nasce com o dado, sem refazer a chamada.
+  const [data, setData] = useState<MarketTodayResponse | null>(() => peekMarketToday());
+  const [loading, setLoading] = useState(data === null);
   const [error, setError] = useState(false);
   const [tab, setTab] = useState<Tab>('gainers');
   const requestRef = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     const id = ++requestRef.current;
     setLoading(true);
     setError(false);
     try {
-      const res = await getMarketToday();
+      const res = await loadMarketToday({ force });
       if (requestRef.current !== id) return;
       setData(res);
     } catch {
@@ -65,6 +66,7 @@ export function MarketToday({
   }, []);
 
   useEffect(() => {
+    if (peekMarketToday()) return;
     void load();
   }, [load]);
 
@@ -106,7 +108,11 @@ export function MarketToday({
       ) : error && !data ? (
         <p className="vw-field-hint vw-field-hint--warn" role="alert">
           Não foi possível carregar o mercado agora.{' '}
-          <button type="button" className="underline cursor-pointer" onClick={() => void load()}>
+          <button
+            type="button"
+            className="underline cursor-pointer"
+            onClick={() => void load(true)}
+          >
             Tentar novamente
           </button>
         </p>
