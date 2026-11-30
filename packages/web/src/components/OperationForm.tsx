@@ -1,5 +1,5 @@
 import { useState, useRef, type FormEvent } from 'react';
-import { isValidTicker, TICKER_ERROR } from '../routes/isValidTicker';
+import { isValidTicker, TICKER_ERROR } from '@vetor-wallet/validation-core';
 import type { NewOperation, OperationType } from '@vetor-wallet/shared';
 import { TickerCombobox } from './TickerCombobox';
 

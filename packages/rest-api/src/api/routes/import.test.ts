@@ -75,7 +75,7 @@ describe('import routes — CSV SELL validation', () => {
     expect(res.body.imported).toBe(2);
     expect(res.body.errors).toHaveLength(2);
     expect(res.body.errors.map((e: { line: number }) => e.line)).toEqual([3, 4]);
-    expect(res.body.errors[0].error).toMatch(/ticker inválido/);
+    expect(res.body.errors[0].error).toMatch(/ticker inválido/i);
   });
 
   it('rejects only the offending SELL row when it exceeds the position built from prior valid rows in the same file, importing the rest', async () => {

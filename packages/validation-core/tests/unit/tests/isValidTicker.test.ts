@@ -1,13 +1,40 @@
 import { isValidTicker } from 'src/isValidTicker';
 
 describe('isValidTicker', () => {
-  it.each(['PETR4', 'VALE3', 'TAEE11', 'BOVA11', 'AAPL34', 'ITSA4F', 'B3SA3', 'A1MD34', 'HGLG11'])(
-    'aceita %s',
-    (t) => expect(isValidTicker(t)).toBe(true)
-  );
+  it.each([
+    'PETR4',
+    'VALE3',
+    'TAEE11',
+    'BOVA11',
+    'AAPL34',
+    'ITSA4F',
+    'B3SA3',
+    'A1MD34',
+    'HGLG11',
+    '5PRE11',
+    '3PRE11',
+    '10BK11',
+    '03BK11',
+    'EQMA3B',
+    'MRSA3B',
+    'EQMA3BF',
+    'MRSA3BF',
+    'MRSA5BF',
+    'MRSA6BF',
+  ])('aceita %s', (t) => expect(isValidTicker(t)).toBe(true));
 
   it.each([
     '',
+    'BOVA',
+    'SMAL',
+    'DIVO',
+    'XBOV',
+    'BRAX',
+    'SMAC',
+    'BOVV',
+    '123456',
+    'PETR4BB',
+    'PETR4FB',
     'A',
     'PETR',
     'PET4',
@@ -20,7 +47,6 @@ describe('isValidTicker', () => {
     'PETR-4',
     'PETR4.SA',
     '^BVSP',
-    '1ETR4',
     'PETR4\n',
     'ISTO E UM TEXTO MUITO LONGO QUE NAO E TICKER',
   ])('rejeita %j', (t) => expect(isValidTicker(t)).toBe(false));

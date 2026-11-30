@@ -1,5 +1,8 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+
+const validationCore = fileURLToPath(new URL('../validation-core/src/index.ts', import.meta.url));
 
 /**
  * Dois tipos de teste no mesmo runner (T-092):
@@ -16,6 +19,7 @@ import react from '@vitejs/plugin-react';
  */
 export default defineConfig({
   plugins: [react()],
+  resolve: { alias: { '@vetor-wallet/validation-core': validationCore } },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],

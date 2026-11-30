@@ -78,7 +78,7 @@ describe('operations routes — SELL validation', () => {
         .post('/api/operations')
         .send({ ticker, type: 'BUY', quantity: 1, price: 10, date: '2024-01-01' });
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/ticker inválido/);
+      expect(res.body.error).toMatch(/ticker inválido/i);
       expect((await agent.get('/api/operations')).body).toHaveLength(0);
     }
   );

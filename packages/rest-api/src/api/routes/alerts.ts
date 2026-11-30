@@ -3,7 +3,12 @@ import { db } from '@vetor-wallet/db';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { requireAuth } from '../auth/middleware';
 import { createSqliteQuery } from '@vetor-wallet/query';
-import { isValidMoneyAmount, moneyAmountError } from '@vetor-wallet/validation-core';
+import {
+  isValidMoneyAmount,
+  isValidTicker,
+  moneyAmountError,
+  TICKER_ERROR,
+} from '@vetor-wallet/validation-core';
 import { createAlertRule, deleteAlertRule, listAlertRules } from '@vetor-wallet/alerts-core';
 import type { NewAlertRule } from '@vetor-wallet/shared';
 
@@ -35,6 +40,11 @@ router.post(
       res.status(400).json({ error: 'ticker obrigatório' });
       return;
     }
+    const tickerUp = ticker.trim().toUpperCase();
+    if (!isValidTicker(tickerUp)) {
+      res.status(400).json({ error: TICKER_ERROR });
+      return;
+    }
     if (!type || !VALID_TYPES.includes(type)) {
       res.status(400).json({ error: `type deve ser um de: ${VALID_TYPES.join(', ')}` });
       return;
@@ -57,7 +67,7 @@ router.post(
     const alertRule = await createAlertRule({
       query,
       userId,
-      ticker: ticker.trim().toUpperCase(),
+      ticker: tickerUp,
       type,
       threshold,
     });
