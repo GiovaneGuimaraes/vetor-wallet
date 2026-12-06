@@ -32,7 +32,7 @@ Só **trabalho vivo** entra. Rationale completo e modelo de tarefa: [`README.md`
 ### T-125 — Dados de mercado no banco (`market-data-core`)
 - **Status**: EM_ANDAMENTO · **Complexidade**: alta · **Depende de**: —
 - **Humano (2026-12-06)**: universo inteiro do `/quote/list`; sem cron (coleta a cada uso + 15 dias).
-- **Ondas**: **125a** schema+core+hoje+data BRT → **125b** Ibovespa na fila, backfill 15 dias com orçamento, disparo boot/1ª req. → **125c** leitura do banco nos gráficos. Sem rota de base bruta.
+- **Ondas**: **125a** schema+core+hoje+data BRT → **125b** Ibovespa na fila, backfill 15 dias com orçamento, disparo boot/1ª req. → **125c** gráficos leem do banco.
 
 ### T-124 — Assinatura recorrente no cartão + cliente (AbacatePay) — plano em [`plano-t-124.md`](./plano-t-124.md)
 - **Decisões do humano (2026-11-09)**: só cartão recorrente; cliente (e-mail+nome) só na assinatura; reconciliar consultando a API (sem deploy público); cancelar = acesso até o fim do período; Pix legado só migra depois de vencer; assinatura duplicada → cancela a mais nova e avisa; Pix sai da UI/API sem DROP.
