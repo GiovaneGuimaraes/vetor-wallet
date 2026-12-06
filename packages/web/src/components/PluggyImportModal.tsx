@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useModalBehavior } from './modalBehavior';
 import type { PluggyImportMode, PluggyItemView, PluggySyncResponse } from '@vetor-wallet/shared';
 import { createPluggyConnectToken, linkPluggyItem, syncPluggy, unlinkPluggyItem } from '../api';
 import {
@@ -108,17 +109,7 @@ export function PluggyImportModal({ items, onClose, onImported, onItemsChanged }
   // Esc fecha — menos durante uma importação, que não dá para cancelar pela
   // metade: o modo replace já pode ter apagado, e sumir com a tela nesse
   // instante esconderia justamente o relatório do que aconteceu.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && phase !== 'importing') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, phase]);
-
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+  useModalBehavior({ dialogRef, onClose, canDismiss: phase !== 'importing' });
 
   // Trocar de modo zera a confirmação: um "APAGAR" digitado, seguido de uma ida
   // e volta ao modo append, não pode continuar valendo.
