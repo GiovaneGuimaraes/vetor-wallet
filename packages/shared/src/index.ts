@@ -172,6 +172,44 @@ export interface MarketTodayResponse {
   minTradedValue: number;
 }
 
+/**
+ * Um item do universo INTEIRO do `/quote/list` da brapi (ações, fundos e BDRs),
+ * como o `fetchMarketListAll` do `brapi-core` o entrega ao `market-data-core`
+ * (T-125a). Diferente de `MarketQuote`, só `ticker` e `close` são garantidos: o
+ * resto vira `null` quando a brapi não manda número/texto. `change` é PERCENTUAL
+ * do dia; `volume` é em QUANTIDADE (não R$). `type` ('stock'|'fund'|'bdr') e
+ * `subType` ('stock'|'unit'|'fii'|'etf'|…) são vocabulário da brapi — texto
+ * livre aqui, para um tipo novo não derrubar a coleta.
+ */
+export interface MarketListItem {
+  ticker: string;
+  name: string | null;
+  close: number;
+  change: number | null;
+  volume: number | null;
+  marketCap: number | null;
+  sector: string | null;
+  subsector: string | null;
+  type: string | null;
+  subType: string | null;
+}
+
+/** Resultado de `fetchMarketListAll` (`brapi-core`): itens de TODAS as páginas. */
+export interface MarketListAll {
+  items: MarketListItem[];
+  /** Páginas efetivamente buscadas (= requisições feitas). */
+  pages: number;
+}
+
+/**
+ * "Relógio do pregão" (T-125a): o `regularMarketTime` do último negócio que a
+ * brapi conhece, lido do ticker de teste livre (`/quote/PETR4` sem token). ISO
+ * 8601 em UTC. É daqui que sai o dia de pregão — não de um calendário.
+ */
+export interface MarketClock {
+  lastTradeAt: string;
+}
+
 /** Um fechamento diário (`date` = `YYYY-MM-DD` no fuso de Brasília). */
 export interface DailyClose {
   date: string;

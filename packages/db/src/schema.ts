@@ -593,6 +593,66 @@ export async function initDb() {
      ON subscriptions(abacate_subscription_id) WHERE abacate_subscription_id IS NOT NULL`
   );
 
+  // T-125a — dados de mercado (dono: `market-data-core`). Catálogo GLOBAL, sem
+  // `user_id` (como `quote_snapshots` e `plans`): o universo inteiro do
+  // `/quote/list` da brapi, por dia de pregão. Nenhuma rota exporta a base bruta
+  // (os termos da brapi proíbem redistribuir).
+  //
+  // `is_final` 0/1 e `source` decidem a regra de escrita do upsert (ver o
+  // CLAUDE.md do core): provisório de `list` é atualizado; definitivo e
+  // `history` nunca. `asset_type` é texto livre de propósito — vocabulário da
+  // brapi; um tipo novo não pode derrubar o lote inteiro num CHECK.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS market_daily (
+      trade_date  TEXT    NOT NULL,
+      ticker      TEXT    NOT NULL,
+      close       REAL    NOT NULL,
+      change_pct  REAL,
+      volume      REAL,
+      market_cap  REAL,
+      asset_type  TEXT,
+      source      TEXT    NOT NULL CHECK(source IN ('list','history')),
+      is_final    INTEGER NOT NULL CHECK(is_final IN (0,1)),
+      captured_at TEXT    NOT NULL,
+      PRIMARY KEY (trade_date, ticker)
+    )
+  `);
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_market_daily_ticker_date ON market_daily(ticker, trade_date)`
+  );
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS market_tickers (
+      ticker     TEXT PRIMARY KEY,
+      name       TEXT,
+      sector     TEXT,
+      subsector  TEXT,
+      asset_type TEXT,
+      sub_type   TEXT,
+      updated_at TEXT NOT NULL
+    )
+  `);
+  // Índices (Ibovespa) — só a tabela nesta onda; quem escreve é a onda 2.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS index_daily (
+      symbol      TEXT    NOT NULL,
+      trade_date  TEXT    NOT NULL,
+      close       REAL    NOT NULL,
+      source      TEXT    NOT NULL,
+      is_final    INTEGER NOT NULL CHECK(is_final IN (0,1)),
+      captured_at TEXT    NOT NULL,
+      PRIMARY KEY (symbol, trade_date)
+    )
+  `);
+  // Lock entre processos (API + CLI no mesmo banco), com lease: `expires_at`
+  // em ISO 8601 UTC; linha vencida = dono morto, pode ser tomada.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS job_locks (
+      name       TEXT PRIMARY KEY,
+      holder     TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    )
+  `);
+
   // Sessões do express-session (T-034): persistidas no mesmo banco em vez do
   // MemoryStore, para sobreviver a restart do server. Ver SqliteSessionStore
   // em auth/sessionStore.ts para a lógica de TTL/expiração.

@@ -529,3 +529,82 @@ describe('initDb — idx_users_cognito_sub (T-106)', () => {
     expect(Number(res.rows[0].cnt)).toBe(2);
   });
 });
+
+/**
+ * T-125a — tabelas de dados de mercado (dono: `market-data-core`). Globais, sem
+ * `user_id`; PK composta em `market_daily`/`index_daily`; `job_locks` é o lock
+ * entre processos da coleta.
+ */
+describe('initDb — dados de mercado (T-125a)', () => {
+  let db: Db;
+
+  beforeAll(async () => {
+    const mod = await import('./index');
+    db = mod.db;
+    await mod.initDb();
+    await mod.initDb(); // idempotente: o 2º boot não quebra
+  });
+
+  const columns = async (table: string) =>
+    (await db.execute(`PRAGMA table_info(${table})`)).rows.map((r) => ({
+      name: String(r.name),
+      pk: Number(r.pk),
+      notnull: Number(r.notnull),
+    }));
+
+  it('cria as 4 tabelas, nenhuma com user_id', async () => {
+    for (const table of ['market_daily', 'market_tickers', 'index_daily', 'job_locks']) {
+      const cols = await columns(table);
+      expect(cols.length).toBeGreaterThan(0);
+      expect(cols.map((c) => c.name)).not.toContain('user_id');
+    }
+  });
+
+  it('market_daily: PK (trade_date, ticker) e índice (ticker, trade_date)', async () => {
+    const cols = await columns('market_daily');
+    expect(cols.filter((c) => c.pk > 0).map((c) => c.name)).toEqual(['trade_date', 'ticker']);
+    expect(cols.map((c) => c.name)).toEqual([
+      'trade_date',
+      'ticker',
+      'close',
+      'change_pct',
+      'volume',
+      'market_cap',
+      'asset_type',
+      'source',
+      'is_final',
+      'captured_at',
+    ]);
+    const idx = await db.execute({
+      sql: `SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`,
+      args: ['idx_market_daily_ticker_date'],
+    });
+    expect(String(idx.rows[0].sql)).toContain('market_daily(ticker, trade_date)');
+  });
+
+  it('market_daily recusa source fora de list/history e is_final fora de 0/1', async () => {
+    const insert = (source: string, isFinal: number) =>
+      db.execute({
+        sql: `INSERT INTO market_daily (trade_date, ticker, close, source, is_final, captured_at)
+              VALUES ('2026-12-04', ?, 1, ?, ?, '2026-12-05T00:00:00.000Z')`,
+        args: [`T${source}${isFinal}`, source, isFinal],
+      });
+    await expect(insert('outro', 1)).rejects.toThrow();
+    await expect(insert('list', 2)).rejects.toThrow();
+    await expect(insert('history', 0)).resolves.toBeDefined();
+  });
+
+  it('index_daily: PK (symbol, trade_date)', async () => {
+    const cols = await columns('index_daily');
+    expect(cols.filter((c) => c.pk > 0).map((c) => c.name)).toEqual(['symbol', 'trade_date']);
+  });
+
+  it('job_locks: name é a PK; holder e expires_at obrigatórios', async () => {
+    const cols = await columns('job_locks');
+    expect(cols).toEqual([
+      { name: 'name', pk: 1, notnull: 0 },
+      { name: 'holder', pk: 0, notnull: 1 },
+      { name: 'expires_at', pk: 0, notnull: 1 },
+    ]);
+  });
+});
