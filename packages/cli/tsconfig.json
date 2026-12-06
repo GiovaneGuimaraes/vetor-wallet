@@ -23,7 +23,9 @@
       "@vetor-wallet/portfolio-core": ["../portfolio-core/src/index.ts"],
       "@vetor-wallet/brapi-core": ["../brapi-core/src/index.ts"],
       // Transitivo desde a T-114: o auth-core chama `createSqliteQuery`.
-      "@vetor-wallet/query": ["../query/src/index.ts"]
+      "@vetor-wallet/query": ["../query/src/index.ts"],
+      // T-125a: `market:collect` (brapi-core já estava acima, como transitivo).
+      "@vetor-wallet/market-data-core": ["../market-data-core/src/index.ts"]
     }
   },
   "include": ["src"],
@@ -36,6 +38,7 @@
     { "path": "../pluggy-core" },
     { "path": "../portfolio-core" },
     { "path": "../brapi-core" },
-    { "path": "../query" }
+    { "path": "../query" },
+    { "path": "../market-data-core" }
   ]
 }

@@ -58,7 +58,10 @@ async function run(params: EnsureMarketDataParams): Promise<MarketDataReport> {
         partial = await collectToday({ query, deps, now: started });
       } finally {
         await releaseJobLock({ query, name: MARKET_DATA_LOCK, holder }).catch((err) =>
-          console.error('[market-data] falha ao liberar o lock (vence pelo lease):', errorMessage(err))
+          console.error(
+            '[market-data] falha ao liberar o lock (vence pelo lease):',
+            errorMessage(err)
+          )
         );
       }
     }

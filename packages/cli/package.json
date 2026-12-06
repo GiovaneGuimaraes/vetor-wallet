@@ -8,6 +8,7 @@
     "pluggy:sync": "tsx src/pluggySync.ts",
     "pluggy:investments": "tsx src/pluggyInvestments.ts",
     "roles:grant-admin": "tsx src/grantAdmin.ts",
+    "market:collect": "tsx src/marketCollect.ts",
     "build": "tsc --build tsconfig.json"
   },
   "dependencies": {
@@ -15,6 +16,8 @@
     "@vetor-wallet/db": "workspace:*",
     "@vetor-wallet/auth-core": "workspace:*",
     "@vetor-wallet/bank-import-core": "workspace:*",
+    "@vetor-wallet/brapi-core": "workspace:*",
+    "@vetor-wallet/market-data-core": "workspace:*",
     "@vetor-wallet/pluggy-core": "workspace:*",
     "@vetor-wallet/query": "workspace:*",
     "@vetor-wallet/shared": "workspace:*",

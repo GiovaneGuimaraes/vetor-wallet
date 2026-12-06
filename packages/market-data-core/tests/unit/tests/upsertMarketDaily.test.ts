@@ -56,7 +56,11 @@ describe('upsertMarketDaily', () => {
 
   it('lotes de 200: 450 linhas viram 3 statements, placeholders recomeçam em $1', async () => {
     const rows = Array.from({ length: 450 }, (_, i) => row(`T${i}`));
-    const { query, calls } = makeTestQuery([{ rowCount: 200 }, { rowCount: 200 }, { rowCount: 50 }]);
+    const { query, calls } = makeTestQuery([
+      { rowCount: 200 },
+      { rowCount: 200 },
+      { rowCount: 50 },
+    ]);
 
     expect(await upsertMarketDaily({ query, rows })).toBe(450);
     expect(calls).toHaveLength(3);

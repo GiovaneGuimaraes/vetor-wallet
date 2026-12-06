@@ -58,7 +58,8 @@ beforeAll(async () => {
   const { createSqliteQuery } = await import('@vetor-wallet/query');
   await initDb();
   query = createSqliteQuery(db);
-  execute = async (sql) => (await db.execute(sql)).rows as unknown as Array<Record<string, unknown>>;
+  execute = async (sql) =>
+    (await db.execute(sql)).rows as unknown as Array<Record<string, unknown>>;
 });
 
 beforeEach(async () => {
@@ -133,7 +134,11 @@ describe('market-data-core contra o SQLite real', () => {
   });
 
   it('sábado sem a sexta gravada: grava a sexta como definitiva', async () => {
-    const r = await ensureMarketData({ query, deps: deps([item('AAAA3', 10)]), now: () => SATURDAY });
+    const r = await ensureMarketData({
+      query,
+      deps: deps([item('AAAA3', 10)]),
+      now: () => SATURDAY,
+    });
     expect(r).toMatchObject({ tradeDate: '2026-12-04', isFinal: true, inserted: 1 });
     expect(await execute('SELECT trade_date, is_final FROM market_daily')).toEqual([
       { trade_date: '2026-12-04', is_final: 1 },
@@ -159,12 +164,20 @@ describe('market-data-core contra o SQLite real', () => {
     });
     expect(other).toBe(true);
 
-    const busy = await ensureMarketData({ query, deps: deps([item('AAAA3', 1)]), now: () => SATURDAY });
+    const busy = await ensureMarketData({
+      query,
+      deps: deps([item('AAAA3', 1)]),
+      now: () => SATURDAY,
+    });
     expect(busy).toMatchObject({ status: 'skipped', reason: 'locked' });
     expect(await execute('SELECT holder FROM job_locks')).toEqual([{ holder: 'outro-processo' }]);
 
     const later = new Date(SATURDAY.getTime() + 16 * 60 * 1000); // lease de 15 min venceu
-    const taken = await ensureMarketData({ query, deps: deps([item('AAAA3', 1)]), now: () => later });
+    const taken = await ensureMarketData({
+      query,
+      deps: deps([item('AAAA3', 1)]),
+      now: () => later,
+    });
     expect(taken).toMatchObject({ status: 'collected', inserted: 1 });
     expect(await execute('SELECT * FROM job_locks')).toEqual([]);
   });

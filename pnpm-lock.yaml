@@ -150,9 +150,15 @@ importers:
       '@vetor-wallet/bank-import-core':
         specifier: workspace:*
         version: link:../bank-import-core
+      '@vetor-wallet/brapi-core':
+        specifier: workspace:*
+        version: link:../brapi-core
       '@vetor-wallet/db':
         specifier: workspace:*
         version: link:../db
+      '@vetor-wallet/market-data-core':
+        specifier: workspace:*
+        version: link:../market-data-core
       '@vetor-wallet/pluggy-core':
         specifier: workspace:*
         version: link:../pluggy-core

@@ -116,6 +116,32 @@ manual — não `source`/`external_id`. Detalhe em `packages/fixed-income-core/C
 
 ---
 
+## 2c. Dados de Mercado
+
+**id**: `MarketData` *(T-125a, onda 1 de 3)*
+**Responsabilidade**: guardar no banco o universo INTEIRO do `/quote/list` da brapi (ações,
+fundos e BDRs) por dia de pregão, para formar histórico próprio — gráficos longos e "Mercado
+hoje" resiliente. Dono de `market_daily`, `market_tickers`, `index_daily` e `job_locks`.
+
+Packages:
+
+- `packages/market-data-core` *(Core, nasceu no formato-alvo com `query: Query` injetado)* —
+  `ensureMarketData` (guarda em memória + lock com lease em `job_locks` + relatório; nunca
+  rejeita) e a coleta de hoje: dia de pregão pelo relógio da brapi, definitivo × provisório
+  (18:15 BRT), upsert em lotes que nunca sobrescreve definitivo nem `history`. As buscas na brapi
+  chegam **injetadas** (`deps`) — o core não importa o `brapi-core`.
+- `packages/brapi-core` *(Integração)* — `fetchMarketListAll` (paginado, sem token) e
+  `fetchMarketClock` (`/quote/PETR4` sem token).
+- `packages/cli` — `market:collect`, que compõe os dois e roda no `DATABASE_URL`.
+
+**Exceção registrada**: as quatro tabelas são **globais, sem `user_id`** (como `quote_snapshots`
+e `plans`). Nenhuma rota nova: `/api/plans` continua a única ROTA sem filtro por usuário, e
+**nenhuma rota exporta a base bruta** (termos da brapi proíbem redistribuir). Ondas seguintes:
+backfill de 15 dias, Ibovespa e disparo no boot (2); leitura nos gráficos e no `/api/market` (3).
+Detalhe em `packages/market-data-core/CLAUDE.md`.
+
+---
+
 ## 3. Renda
 
 **id**: `Income`
