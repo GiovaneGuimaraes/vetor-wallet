@@ -31,7 +31,7 @@ function ddl(model: { getAttributes(): unknown; getTableName(): unknown }): stri
 
 describe('DDL gerado', () => {
   it('nenhuma tabela ganha updated_at que o app não tem', () => {
-    const comUpdatedAt = ['subscriptions', 'pluggy_items'];
+    const comUpdatedAt = ['subscriptions', 'pluggy_items', 'market_tickers'];
     for (const model of Object.values(models)) {
       const sql = ddl(model);
       const tabela = String(model.getTableName());
@@ -62,15 +62,67 @@ describe('DDL gerado', () => {
     expect(ddl(models.RecurringExpenseMonth)).toContain('"month" TEXT NOT NULL');
   });
 
-  it('a chave primária é SERIAL em todas, menos sessions (chaveada pelo sid)', () => {
+  it('a chave primária é SERIAL em todas, menos as chaveadas por valor natural', () => {
+    const naturais: Record<string, string> = {
+      sessions: 'PRIMARY KEY ("sid")',
+      market_daily: 'PRIMARY KEY ("trade_date","ticker")',
+      market_tickers: 'PRIMARY KEY ("ticker")',
+      index_daily: 'PRIMARY KEY ("symbol","trade_date")',
+      job_locks: 'PRIMARY KEY ("name")',
+    };
     for (const model of Object.values(models)) {
       const sql = ddl(model);
-      if (String(model.getTableName()) === 'sessions') {
-        expect(sql).toContain('PRIMARY KEY ("sid")');
+      const pk = naturais[String(model.getTableName())];
+      if (pk) {
+        expect(sql).toContain(pk);
+        expect(sql).not.toContain('SERIAL');
       } else {
         expect(sql).toContain('SERIAL');
       }
     }
+  });
+
+  describe('dados de mercado (T-125a)', () => {
+    it('market_daily: data DATE, números DOUBLE (não MONEY), is_final INTEGER, source ENUM', () => {
+      const sql = ddl(models.MarketDaily);
+      expect(sql).toContain('"trade_date" DATE NOT NULL');
+      expect(sql).toContain('"close" DOUBLE PRECISION NOT NULL');
+      expect(sql).toContain('"market_cap" DOUBLE PRECISION,');
+      expect(sql).toContain('"asset_type" TEXT,');
+      expect(sql).toContain('"is_final" INTEGER NOT NULL');
+      expect(sql).toContain('enum_market_daily_source');
+      expect(sql).toContain('"captured_at" TIMESTAMP WITH TIME ZONE NOT NULL');
+      expect(sql).not.toContain('DECIMAL');
+      expect(sql).not.toContain('"user_id"');
+    });
+
+    it('o índice (ticker, trade_date) sai com as colunas em snake_case', () => {
+      const qi = sequelize.getQueryInterface() as unknown as {
+        queryGenerator: { addIndexQuery(table: string, options: unknown): string };
+      };
+      const [index] = models.MarketDaily.options.indexes ?? [];
+      const sql = qi.queryGenerator.addIndexQuery('market_daily', index);
+      expect(sql).toContain('("ticker", "trade_date")');
+      expect(sql).not.toContain('tradeDate');
+    });
+
+    it('nenhuma das 4 tabelas tem user_id (catálogo global)', () => {
+      for (const model of [
+        models.MarketDaily,
+        models.MarketTicker,
+        models.IndexDaily,
+        models.JobLock,
+      ]) {
+        expect(ddl(model)).not.toContain('"user_id"');
+        expect(ddl(model)).not.toContain('"created_at"');
+      }
+    });
+
+    it('job_locks: holder e expires_at obrigatórios', () => {
+      const sql = ddl(models.JobLock);
+      expect(sql).toContain('"holder" TEXT NOT NULL');
+      expect(sql).toContain('"expires_at" TIMESTAMP WITH TIME ZONE NOT NULL');
+    });
   });
 
   it('o CHECK de tipo vira ENUM do Postgres, não texto livre', () => {

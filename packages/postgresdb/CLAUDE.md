@@ -50,6 +50,15 @@ do que fica para trás. "Não criar no destino" não é o mesmo que "não ter ti
   `DOUBLE PRECISION`, o mesmo tipo do `REAL` do SQLite. A rota não limita as
   casas da taxa, e um `DECIMAL(p,s)` cortaria em silêncio o que o usuário
   digitou. `invested_amount`/`current_value` são dinheiro e seguem `MONEY`.
+- **Dados de mercado (T-125a: `market_daily`, `market_tickers`, `index_daily`,
+  `job_locks`) são globais e chaveados por valor natural** — PK composta
+  `(trade_date, ticker)`/`(symbol, trade_date)`, sem `id` SERIAL, porque a PK é o
+  alvo do `ON CONFLICT` do upsert do `market-data-core`. Preço, volume e valor de
+  mercado são `DOUBLE PRECISION`, **não** `MONEY`: é espelho do float da brapi,
+  nunca somado em centavos, e `market_cap` passa do teto de `NUMERIC(14,2)`.
+  `is_final` fica `INTEGER` 0/1 (não `BOOLEAN`) para o `WHERE market_daily.is_final
+  = 0` do upsert ser o mesmo texto nos dois bancos. Não provado contra Postgres real
+  nesta tarefa — só o DDL gerado (`ddl.test.ts`).
 - **`sessions` está modelada, mas só nasce se a decisão 3 for "trocar o
   store"** (§6.1 do plano). Ter o modelo sem usar não custa nada; descobrir na
   hora que ele falta custaria um deploy.
