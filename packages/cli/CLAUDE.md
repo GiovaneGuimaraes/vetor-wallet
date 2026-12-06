@@ -19,10 +19,11 @@ cli/
 │   ├── pluggyLink.ts      # registra/remove um item da Pluggy p/ um usuário (T-089a)
 │   ├── pluggySync.ts      # sincronização Open Finance via Pluggy (T-087/T-089a)
 │   ├── pluggyInvestments.ts # diagnóstico de /investments: só contagem por tipo (T-091d)
-│   └── grantAdmin.ts      # concede a role admin a um e-mail
+│   ├── grantAdmin.ts      # concede a role admin a um e-mail
+│   └── marketCollect.ts   # coleta de dados de mercado do dia (T-125a; sem token)
 ├── .env.example           # DATABASE_URL, BRAPI_TOKEN, PLUGGY_*
 ├── package.json           # vetor-wallet-cli; scripts: pluggy:link, pluggy:sync,
-│                          # pluggy:investments, roles:grant-admin
+│                          # pluggy:investments, roles:grant-admin, market:collect
 └── tsconfig.json          # path aliases para os packages consumidos
 ```
 
@@ -37,6 +38,18 @@ cp packages/cli/.env.example packages/cli/.env
 # 2. Rodar um job (a partir da raiz do workspace)
 pnpm --filter vetor-wallet-cli pluggy:sync --dry-run
 ```
+
+### Dados de mercado (T-125a)
+
+```bash
+pnpm --filter vetor-wallet-cli market:collect
+```
+
+Roda `ensureMarketData` (`market-data-core`) no `DATABASE_URL` e imprime o
+relatório JSON. Não usa `BRAPI_TOKEN` (`/quote/list` e `/quote/PETR4` vão sem
+token, não gastam cota). Rodar 2× é seguro: o dia já definitivo não é reescrito,
+e o lock em `job_locks` impede duas coletas ao mesmo tempo, inclusive com a API.
+Sai com 1 só em `status: 'failed'`; `skipped` (lock ocupado, relógio fora) sai 0.
 
 ### Pluggy: primeiro vincular o item, depois sincronizar (T-089a)
 

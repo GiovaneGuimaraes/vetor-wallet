@@ -29,6 +29,11 @@ Só **trabalho vivo** entra. Rationale completo e modelo de tarefa: [`README.md`
 > se for abrir para mais de um usuário ou se o staging precisar rodar em Lambda.
 
 
+### T-125 — Dados de mercado no banco (`market-data-core`)
+- **Status**: EM_ANDAMENTO · **Complexidade**: alta · **Depende de**: —
+- **Humano (2026-12-06)**: universo inteiro do `/quote/list`; sem cron (coleta a cada uso + 15 dias).
+- **Ondas**: **125a** schema+core+hoje+data BRT → **125b** Ibovespa na fila, backfill 15 dias com orçamento, disparo boot/1ª req. → **125c** gráficos leem do banco.
+
 ### T-124 — Assinatura recorrente no cartão + cliente (AbacatePay) — plano em [`plano-t-124.md`](./plano-t-124.md)
 - **Decisões do humano (2026-11-09)**: só cartão recorrente; cliente (e-mail+nome) só na assinatura; reconciliar consultando a API (sem deploy público); cancelar = acesso até o fim do período; Pix legado só migra depois de vencer; assinatura duplicada → cancela a mais nova e avisa; Pix sai da UI/API sem DROP.
 - **Fatias** (1 PR cada, nesta ordem): **124a** schema+provider, **124b1** regra no core, **124b2** rotas e **124c** `POST /api/subscriptions` em cartão + web + saída do Pix (**concluídas**; falta o humano pagar com o cartão 4242 e confirmar `ACTIVE`/campos reais da assinatura, e a etapa 2 da remoção do Pix: DROP de `pix_charges` + `markChargePaidAndActivate` + `transparent.completed`, com dump e confirmação) → **124d** webhook `subscription.*` (média, após b1).

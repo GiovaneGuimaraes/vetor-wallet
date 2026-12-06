@@ -117,6 +117,13 @@ packages/
 │                     # (Open Finance): apiKey de 2h em cache, contas por
 │                     # itemId, transações por cursor; NÃO toca o banco
 │                     # (T-087, Ciclo 20). Formato-alvo, runner Vitest
+├── market-data-core/ # @vetor-wallet/market-data-core — universo INTEIRO do
+│                     # /quote/list por dia de pregão (market_daily, catálogo
+│                     # market_tickers, index_daily, lock job_locks); tabelas
+│                     # GLOBAIS, sem user_id, sem rota que exporte a base.
+│                     # Dia = relógio da brapi (PETR4 sem token); definitivo
+│                     # nunca reescrito. Formato-alvo, `query` + brapi
+│                     # injetados (T-125a, onda 1 de 3)
 ├── rest-api/ # Node + Express (CJS) — API REST; SÓ Express desde a T-099c
 │   └── src/  # (chamava-se `server` até a T-100)
 │       └── api/   # index.ts (entry), auth/{router,middleware}.ts, routes/,
@@ -125,7 +132,8 @@ packages/
 │             # testáveis ao lado (*.test.ts); estado global em App.tsx via props
 └── cli/      # jobs de coleta e sincronização (tsx; consome @vetor-wallet/{db,
             #  insights-core,auth-core,validation-core,bank-import-core,
-            #  pluggy-core} — o alias para dentro da API saiu na T-099c)
+            #  pluggy-core,market-data-core,brapi-core} — o alias para
+            #  dentro da API saiu na T-099c)
 ```
 
 ## Comandos (sempre da raiz)
@@ -149,6 +157,7 @@ pnpm --filter @vetor-wallet/savings-core test      # Jest (savings-core; cobertu
 pnpm --filter @vetor-wallet/expenses-core test     # Jest (expenses-core; cobertura 100%)
 pnpm --filter @vetor-wallet/income-core test       # Jest (income-core; cobertura 100%)
 pnpm --filter @vetor-wallet/fixed-income-core test # Jest (fixed-income-core; cobertura 100%)
+pnpm --filter @vetor-wallet/market-data-core test  # Jest (market-data-core; cobertura 100%)
 pnpm --filter @vetor-wallet/operations-core test   # Jest (operations-core; cobertura 100%)
 pnpm --filter @vetor-wallet/alerts-core test       # Jest (alerts-core; cobertura 100%)
 pnpm --filter @vetor-wallet/postgresdb test        # Jest (schema + DDL gerado, sem banco)
@@ -165,6 +174,7 @@ pnpm --filter @vetor-wallet/cognito-core test --coverage  # 100% é a meta do fo
 pnpm --filter vetor-wallet-web test       # Vitest (web, funções puras)
 pnpm --filter vetor-wallet-cli pluggy:link [itemId] [--email=] [--remove]
 pnpm --filter vetor-wallet-cli pluggy:sync [YYYY-MM-DD] [--dry-run] [--email=]
+pnpm --filter vetor-wallet-cli market:collect   # dados de mercado do dia no DATABASE_URL (sem token)
 ```
 
 ## Ambiente

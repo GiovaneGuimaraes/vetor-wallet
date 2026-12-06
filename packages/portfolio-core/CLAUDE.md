@@ -188,6 +188,18 @@ Até a T-058a, `runSnapshotJob()`/`catchUpIfNeeded()` (hoje `packages/portfolio-
 - **Dias ausentes** (o cliente preenche/interpola — precedente do `/summary` da T-033): dias anteriores à primeira operação, e dias em que **algum** ticker detido ainda não tem nenhum preço conhecido. Essa segunda regra é mais rigorosa que "nenhum preço conhecido" (somar só a parte com preço devolveria um valor silenciosamente subestimado — o mesmo vale falso que o forward-fill evita), mas **com o seed da primeira BUY ela é inalcançável por construção**: só um BUY, que tem preço, cria quantidade positiva. Ficou como cláusula de defesa, não como caminho esperado. Já um dia com a carteira toda vendida **entra** com zeros (é um zero verdadeiro); usuário sem nenhuma operação recebe `[]`.
 - **Isolamento**: o filtro por usuário mora na query de `operations` (e a de snapshots só busca os tickers que o próprio usuário operou). `quote_snapshots` **não tem `user_id`** — preço de fechamento é global. Coberto por teste com dois usuários.
 - A âncora de "hoje" é a data **BRT** (`getBRTDate`), a mesma do P&L do dia.
+- **`captured_at` é hora de parede de BRASÍLIA desde a T-125a** (`YYYY-MM-DD HH:MM:SS`,
+  gravado explicitamente por `saveSnapshot`; `saveSnapshotForDate` já gravava
+  `YYYY-MM-DDT18:00:00`). Antes ficava no default `datetime('now')`, que é **UTC**, e
+  `catchUpIfNeeded` contava `date(captured_at) = <data UTC>`: um boot entre 21:00 e 23:59
+  BRT gravava o fechamento com a data de AMANHÃ (sexta à noite → linha de sábado), e pelo
+  índice único `(ticker, date(captured_at))` essa linha ocupava a vaga do dia seguinte
+  (numa quinta à noite, a sexta real não entrava mais). Agora gravação e
+  contagem usam a data BRT, coerente com os leitores (rota de histórico e P&L do dia já
+  usavam `getBRTDate`). **Linhas antigas gravadas com a data UTC errada NÃO foram
+  reescritas**: o efeito é, no máximo, um fechamento de sexta aparecer como ponto de sábado
+  (o forward-fill repete o mesmo preço; nenhuma curva muda de valor) ou um dia útil sem
+  linha própria. Reescrever dado de preço existente sem pedido do humano não paga o risco.
 - **Fora de escopo (segue pendente)**: backfill histórico de preços anteriores ao início da coleta e qualquer mudança no shape de `quote_snapshots`. (O CLI de insights horários, citado aqui até a T-109a, não existe mais.)
 
 #### Gráfico de evolução real da carteira na dash (T-058b)

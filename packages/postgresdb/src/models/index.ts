@@ -20,3 +20,7 @@ export { BillingCustomer } from './BillingCustomer';
 export { SubscriptionCheckout } from './SubscriptionCheckout';
 export { PluggyItem } from './PluggyItem';
 export { Session } from './Session';
+export { MarketDaily } from './MarketDaily';
+export { MarketTicker } from './MarketTicker';
+export { IndexDaily } from './IndexDaily';
+export { JobLock } from './JobLock';

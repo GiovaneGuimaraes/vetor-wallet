@@ -18,6 +18,8 @@ src/
 ├── fetchDailyHistory.ts  # histórico 3mo/1d com cache de 12h + coalescência
 ├── requestDailyHistory.ts # a requisição crua do histórico (sem fila/cache)
 ├── BrapiStatusError.ts   # erro de status não-ok, com `status`
+├── fetchMarketListAll.ts # universo inteiro do /quote/list, paginado (T-125a)
+├── fetchMarketClock.ts   # relógio do pregão: /quote/PETR4 sem token (T-125a)
 ├── tickers.ts  # searchTickers()/getUnknownTickers(): busca de tickers com
 │               # cache de 24h em memória; timeout 10s no fetch da lista
 └── index.ts    # barrel: fetchQuotes, fetchQuotesStrict, fetchDailyHistory,
@@ -109,6 +111,18 @@ src/
   vencido com o `fetchedAt` original (horário honesto); sem cache, lança (a rota vira 502).
   Formato-alvo (1 função por arquivo), teste em `src/marketList.test.ts`. O ranking e o
   piso de liquidez (R$ 5 mi/dia) vivem no `portfolio-core` (`rankMarketMovers`), não aqui.
+- **Universo INTEIRO para o banco (`fetchMarketListAll`, T-125a)**: `/quote/list?limit=1000&page=N`
+  **sem `type`** (ações, fundos e BDRs; ~2.400 itens = 3 páginas em 2026-12), página por página até
+  `totalPages`, com teto `MARKET_LIST_MAX_PAGES` = 10. Sem token, fora da fila, sem cache (quem
+  chama é a coleta diária do `market-data-core`, que grava). **Lança se qualquer página falhar** ou
+  se `totalPages` passar do teto — universo pela metade nunca é devolvido como completo. Item sem
+  `stock` texto ou sem `close` numérico é descartado; o resto vira `null` se não vier no tipo.
+  **Não mexe** no `fetchMarketList`/`getMarketUniverse` do "Mercado hoje" (segue `type=stock`).
+- **Relógio do pregão (`fetchMarketClock`, T-125a)**: `GET /quote/PETR4` **sem token** →
+  `{ lastTradeAt }` (o `regularMarketTime` em ISO UTC). PETR4 é ticker de teste livre da brapi —
+  200 sem token, sem conta, sem cota (`^BVSP` sem token dá 401). Fora da fila, como o `/quote/list`.
+  Lança em não-ok e sem hora válida; o `market-data-core` então não grava nada naquele dia.
+  Testes dos dois em `src/marketData.test.ts`.
 - **Token via `process.env.BRAPI_TOKEN`**, lido dentro de cada função (não
   no top-level do módulo) — permite trocar o env entre casos de teste.
 - **Nunca importa `@vetor-wallet/db`** (regra 2 de `docs/PACKAGES.md`,

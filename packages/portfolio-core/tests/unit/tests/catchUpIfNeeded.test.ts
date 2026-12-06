@@ -92,7 +92,22 @@ describe('catchUpIfNeeded', () => {
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it('18:14 BRT ainda não conta; 18:15 BRT já consulta o dia (UTC)', async () => {
+  // T-125a — bug de data BRT: entre 21:00 e 23:59 BRT o UTC já é o dia
+  // seguinte. Antes da correção a contagem olhava o sábado (UTC) numa sexta à
+  // noite, não achava nada e rodava o job, que gravava o fechamento com data
+  // de SÁBADO.
+  it('sexta 22:00 BRT (= sábado 01:00 UTC) conta e confere a data de SEXTA', async () => {
+    jest.setSystemTime(new Date('2024-01-13T01:00:00Z'));
+    mockQuery.mockResolvedValue({ ...okResult, rows: [{ cnt: 1 }] } as never);
+
+    await catchUpIfNeeded({ query });
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const call = mockQuery.mock.calls[0][0] as { text: string; values: unknown[] };
+    expect(call.values).toEqual(['2024-01-12']);
+  });
+
+  it('18:14 BRT ainda não conta; 18:15 BRT já consulta o dia (BRT)', async () => {
     mockQuery.mockResolvedValue({ ...okResult, rows: [{ cnt: 1 }] } as never);
 
     jest.setSystemTime(new Date('2024-01-08T21:14:59Z'));

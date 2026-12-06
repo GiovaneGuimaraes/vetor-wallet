@@ -63,6 +63,9 @@ CREATE TABLE IF NOT EXISTS quote_snapshots (
   captured_at TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 -- UNIQUE(ticker, date(captured_at))
+-- T-125a: `saveSnapshot` grava `captured_at` EXPLÍCITO em hora de Brasília
+-- ('YYYY-MM-DD HH:MM:SS'); o default UTC acima deixou de ser usado pela coleta.
+-- Linhas antigas gravadas em UTC não foram reescritas (ver portfolio-core/CLAUDE.md).
 
 -- Preços horários do pregão (alimentados pelo CLI de insights)
 CREATE TABLE IF NOT EXISTS hourly_quote_insights (
@@ -424,6 +427,42 @@ CREATE TABLE IF NOT EXISTS pluggy_items (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pluggy_items_item ON pluggy_items(item_id);
 -- Leitura do job/rota: "os items deste usuário", em ordem estável.
 CREATE INDEX IF NOT EXISTS idx_pluggy_items_user ON pluggy_items(user_id, created_at);
+
+-- Dados de mercado (T-125a, dono: market-data-core). GLOBAIS — sem user_id,
+-- como quote_snapshots e plans (nenhuma rota nova: /api/plans segue a única
+-- ROTA sem filtro por usuário, e nada exporta a base bruta — termos da brapi).
+-- Universo inteiro do /quote/list por dia de pregão (data BRT do relógio da
+-- brapi). Escrita: insere; atualiza só provisória de source='list'; definitiva
+-- ou 'history' nunca é sobrescrita (WHERE do ON CONFLICT DO UPDATE).
+CREATE TABLE IF NOT EXISTS market_daily (
+  trade_date  TEXT    NOT NULL,              -- YYYY-MM-DD (BRT)
+  ticker      TEXT    NOT NULL,
+  close       REAL    NOT NULL,
+  change_pct  REAL,                          -- variação do dia em %
+  volume      REAL,                          -- quantidade, não R$
+  market_cap  REAL,
+  asset_type  TEXT,                          -- 'stock'|'fund'|'bdr' (texto livre)
+  source      TEXT    NOT NULL CHECK(source IN ('list','history')),
+  is_final    INTEGER NOT NULL CHECK(is_final IN (0,1)),
+  captured_at TEXT    NOT NULL,              -- ISO 8601 UTC
+  PRIMARY KEY (trade_date, ticker)
+);
+CREATE INDEX IF NOT EXISTS idx_market_daily_ticker_date ON market_daily(ticker, trade_date);
+-- Catálogo de ativos: upsert sempre, a última coleta vence.
+CREATE TABLE IF NOT EXISTS market_tickers (
+  ticker TEXT PRIMARY KEY, name TEXT, sector TEXT, subsector TEXT,
+  asset_type TEXT, sub_type TEXT, updated_at TEXT NOT NULL
+);
+-- Índices (Ibovespa): só a tabela na T-125a; quem escreve é a onda 2.
+CREATE TABLE IF NOT EXISTS index_daily (
+  symbol TEXT NOT NULL, trade_date TEXT NOT NULL, close REAL NOT NULL,
+  source TEXT NOT NULL, is_final INTEGER NOT NULL CHECK(is_final IN (0,1)),
+  captured_at TEXT NOT NULL, PRIMARY KEY (symbol, trade_date)
+);
+-- Lock de job entre processos (API + CLI), com lease; expires_at ISO UTC.
+CREATE TABLE IF NOT EXISTS job_locks (
+  name TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at TEXT NOT NULL
+);
 ```
 
 Driver: `@libsql/client` (libsql/SQLite). Sem ORM; queries são SQL puro.

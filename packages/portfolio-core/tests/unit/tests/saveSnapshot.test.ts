@@ -42,15 +42,34 @@ describe('saveSnapshot', () => {
     expect(inserted).toBe(true);
   });
 
-  it('passes the ticker and price as query args', async () => {
+  it('passes the ticker, price and captured_at (BRT wall clock) as query args', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2024-01-08T21:30:05Z')); // segunda 18:30:05 BRT
     mockQuery.mockResolvedValue({
       rows: [],
       rowCount: 1,
     } as never);
 
     await saveSnapshot({ query, ticker: 'ITUB4', price: 25.0 });
+    jest.useRealTimers();
 
     const call = mockQuery.mock.calls[0][0] as { text: string; values: unknown[] };
-    expect(call.values).toEqual(['ITUB4', 25.0]);
+    expect(call.text).toContain('(ticker, price, captured_at)');
+    expect(call.values).toEqual(['ITUB4', 25.0, '2024-01-08 18:30:05']);
+  });
+
+  // T-125a — bug de data BRT: `datetime('now')` é UTC, e o índice único é
+  // `(ticker, date(captured_at))`. Um boot às 22:00 BRT de sexta gravava o
+  // fechamento com a data de SÁBADO.
+  it('sexta 22:00 BRT (= sábado 01:00 UTC) grava com a data de SEXTA', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2024-01-13T01:00:00Z'));
+    mockQuery.mockResolvedValue({ rows: [], rowCount: 1 } as never);
+
+    await saveSnapshot({ query, ticker: 'PETR4', price: 38.5 });
+    jest.useRealTimers();
+
+    const call = mockQuery.mock.calls[0][0] as { values: unknown[] };
+    expect(call.values[2]).toBe('2024-01-12 22:00:00');
   });
 });
