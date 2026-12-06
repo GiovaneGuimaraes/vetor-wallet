@@ -10,8 +10,15 @@
 /* ── Casca ───────────────────────────────────────────────────────────────── */
 
 .vw-modal-backdrop {
+  /* Preso à viewport: o modal é portaled no body (sem ancestral com transform)
+     e a rolagem da página fica travada enquanto ele existe (modalBehavior). */
   position: fixed;
   inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  /* Rolagem do conteúdo do modal não "vaza" para a página atrás. */
+  overscroll-behavior: contain;
+  box-sizing: border-box;
   /* Sem `backdrop-filter`: além de custar composição, ele criava artefato de
      renderização por cima do próprio cabeçalho do modal. O escurecimento
      sozinho já separa o modal do fundo. */
@@ -32,7 +39,9 @@
   border: 1px solid var(--color-edge);
   border-radius: 16px;
   width: min(620px, 100%);
-  max-height: min(88vh, 880px);
+  /* ~90% da tela; `dvh` acompanha a barra de endereço do celular. */
+  max-height: min(90vh, 880px);
+  max-height: min(90dvh, 880px);
   display: flex;
   flex-direction: column;
   box-shadow: 0 24px 64px rgb(0 0 0 / 42%);
@@ -134,6 +143,7 @@
 .vw-modal-body {
   padding: 24px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   flex: 1;
   /* Sem `min-height: 0` o corpo NÃO encolhe abaixo do próprio conteúdo (o
      default de um item flex é `min-height: auto`), o `max-height` do modal é
@@ -595,6 +605,10 @@
 }
 
 @media (max-width: 520px) {
+  .vw-modal-backdrop {
+    padding: 12px;
+  }
+
   .vw-modal-body,
   .vw-modal-head,
   .vw-modal-foot {

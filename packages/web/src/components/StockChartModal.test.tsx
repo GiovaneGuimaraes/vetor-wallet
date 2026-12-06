@@ -126,3 +126,33 @@ describe('StockChartModal', () => {
     opener.remove();
   });
 });
+
+describe('StockChartModal — preso à viewport', () => {
+  it('renderiza no body (fora de qualquer ancestral com transform) e trava a rolagem da página', async () => {
+    histories = { PETR4: threeMonths('PETR4') };
+    const { container, unmount } = render(
+      <div className="vw-main vw-rise">
+        <StockChartModal ticker="PETR4" onClose={() => {}} />
+      </div>
+    );
+    const backdrop = document.body.querySelector('.vw-modal-backdrop');
+    expect(backdrop?.parentElement).toBe(document.body);
+    expect(container.querySelector('.vw-modal-backdrop')).toBeNull();
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    await screen.findByText('Início (25/10)');
+
+    unmount();
+    expect(document.documentElement.style.overflow).toBe('');
+  });
+
+  it('clique no fundo fecha; clique dentro do diálogo não', async () => {
+    histories = { PETR4: threeMonths('PETR4') };
+    const onClose = vi.fn();
+    render(<StockChartModal ticker="PETR4" onClose={onClose} />);
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(document.body.querySelector('.vw-modal-backdrop')!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await screen.findByText('Início (25/10)');
+  });
+});

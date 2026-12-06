@@ -11,7 +11,18 @@ html,
 body,
 #root {
   max-width: 100%;
+}
+
+/* Só o <html> usa `hidden` (propaga para a viewport). Em body/#root,
+   `overflow-x: hidden` força `overflow-y: auto` e cria três contêineres de
+   rolagem aninhados; `clip` corta sem criar contêiner. */
+html {
   overflow-x: hidden;
+}
+
+body,
+#root {
+  overflow-x: clip;
 }
 
 /* ------------------------------------------------------------------ */
@@ -173,8 +184,12 @@ body,
   }
 }
 
+/* `backwards` (não `both`): depois do fim da animação o elemento volta ao
+   estilo natural. Com `both` o `transform: translateY(0)` final ficava para
+   sempre e fazia de `.vw-main` o containing block de qualquer `position:
+   fixed` dentro dele. */
 .vw-rise {
-  animation: vw-fade-rise 0.45s ease both;
+  animation: vw-fade-rise 0.45s ease backwards;
   animation-delay: calc(var(--vw-rise-i, 0) * 0.06s);
 }
 
