@@ -26,7 +26,10 @@ requisição. 3 = leitura nos gráficos e no `/api/market`. Nada disso está aqu
   último pregão — sem lista de feriados. **Relógio falhou → nada é gravado**
   (`skipped/no-clock`): buraco honesto em vez de data inventada. Se a brapi
   fechar o ticker de teste (401), a coleta para de gravar até alguém trocar a
-  fonte do relógio — o log `[market-data] skipped/no-clock` denuncia.
+  fonte do relógio — o log `[market-data] skipped/no-clock` denuncia. O mesmo
+  vale para relógio **implausível**: data inválida, no futuro ou com mais de 7
+  dias (relógio parado gravaria o universo de hoje num dia velho, como
+  definitivo, para sempre).
 - **Definitivo × provisório** (`is_final`): definitivo quando `tradeDate <
   hojeBRT`, ou `tradeDate == hojeBRT` e hora BRT ≥ 18:15
   (`FINAL_CUTOFF_MINUTES_BRT`, o mesmo corte do `catchUpIfNeeded`).

@@ -9,6 +9,15 @@ import type { MarketDailyRow, MarketDataDeps } from './types';
 import { upsertMarketDaily } from './upsertMarketDaily';
 import { upsertMarketTickers } from './upsertMarketTickers';
 
+/**
+ * Idade máxima aceita para o pregão que o relógio aponta. Feriado prolongado +
+ * fim de semana não passa de ~5 dias; mais que isso é relógio parado (ticker
+ * de teste congelado/suspenso na brapi), e gravar o universo de HOJE num dia
+ * velho como definitivo seria permanente. Relógio no futuro também é recusado.
+ */
+const MAX_CLOCK_AGE_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export interface CollectTodayParams {
   query: Query;
   deps: MarketDataDeps;
@@ -21,7 +30,8 @@ export interface CollectTodayParams {
  *
  * 1. **Relógio** (`fetchMarketClock`): `tradeDate` = data BRT do último
  *    negócio. Falhou → `skipped/no-clock` e NADA é gravado: melhor buraco
- *    honesto que data inventada.
+ *    honesto que data inventada. Relógio inválido, no futuro ou com mais de
+ *    `MAX_CLOCK_AGE_DAYS` dias também vira `skipped/no-clock`.
  * 2. **Lista** (`fetchMarketListAll`): falhou qualquer página → `failed/
  *    list-failed` e nada é gravado (não há universo pela metade gravado como
  *    completo; a próxima coleta preenche).
@@ -43,7 +53,17 @@ export async function collectToday(params: CollectTodayParams): Promise<CollectT
   } catch (err) {
     return { ...report, status: 'skipped', reason: 'no-clock', error: errorMessage(err) };
   }
-  const tradeDate = toBrtParts(new Date(lastTradeAt)).date;
+  const lastTrade = new Date(lastTradeAt);
+  if (Number.isNaN(lastTrade.getTime())) {
+    const error = `invalid market clock: ${lastTradeAt}`;
+    return { ...report, status: 'skipped', reason: 'no-clock', error };
+  }
+  const tradeDate = toBrtParts(lastTrade).date;
+  const ageDays = (Date.parse(toBrtParts(now).date) - Date.parse(tradeDate)) / DAY_MS;
+  if (ageDays < 0 || ageDays > MAX_CLOCK_AGE_DAYS) {
+    const error = `implausible market clock: trade date ${tradeDate}, ${ageDays} day(s) from today`;
+    return { ...report, status: 'skipped', reason: 'no-clock', error };
+  }
   const isFinal = isFinalTradeDate(tradeDate, now);
   report.tradeDate = tradeDate;
   report.isFinal = isFinal;

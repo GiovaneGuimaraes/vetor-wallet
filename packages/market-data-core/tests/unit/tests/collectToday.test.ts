@@ -46,6 +46,34 @@ describe('collectToday', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it.each([
+    ['inválido', 'not-a-date', /^invalid market clock/],
+    ['no futuro', '2026-12-07T21:00:00.000Z', /-2 day\(s\)/],
+    ['velho demais (8 dias)', '2026-11-27T21:00:00.000Z', /8 day\(s\)/],
+  ])('relógio %s → skipped/no-clock, nada gravado', async (_label, clock, message) => {
+    const { query, calls } = makeTestQuery();
+    const d = deps([item('AAAA3')], clock);
+
+    const report = await collectToday({ query, deps: d, now: SATURDAY_NOON });
+
+    expect(report.status).toBe('skipped');
+    expect(report.reason).toBe('no-clock');
+    expect(report.error).toMatch(message);
+    expect(report.tradeDate).toBeNull();
+    expect(d.fetchMarketListAll).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('relógio de 7 dias atrás ainda é aceito', async () => {
+    const { query } = makeTestQuery([{ rows: [] }, { rowCount: 1 }, { rowCount: 1 }]);
+    const report = await collectToday({
+      query,
+      deps: deps([item('AAAA3')], '2026-11-28T15:00:00.000Z'),
+      now: SATURDAY_NOON,
+    });
+    expect(report).toMatchObject({ status: 'collected', tradeDate: '2026-11-28', isFinal: true });
+  });
+
   it('lista falhou → failed/list-failed, nada gravado', async () => {
     const { query, calls } = makeTestQuery();
     const d = deps([]);
