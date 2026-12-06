@@ -64,7 +64,8 @@ describe('runSnapshotJob', () => {
     await runSnapshotJob({ query });
 
     expect(mockFetch).toHaveBeenCalledWith(['PETR4', 'VALE3', 'ITUB4']);
-    expect(calls.slice(1).map((c) => c.values)).toEqual([
+    // o 3º valor é o captured_at em hora de Brasília (T-125a) — ver saveSnapshot.test
+    expect(calls.slice(1).map((c) => (c.values as unknown[]).slice(0, 2))).toEqual([
       ['PETR4', 38.5],
       ['VALE3', 61],
     ]);

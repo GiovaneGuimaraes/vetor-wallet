@@ -25,16 +25,18 @@ export async function catchUpIfNeeded(params: CatchUpIfNeededParams): Promise<vo
   const brtMinute = brt.getUTCMinutes();
   if (brtHour < 18 || (brtHour === 18 && brtMinute < 15)) return;
 
-  // date(captured_at) in SQLite extracts UTC date from stored datetime('now')
-  // (`date(x)` também é cast válido no Postgres).
-  const todayUTC = new Date().toISOString().split('T')[0];
+  // Data de BRASÍLIA, a mesma que `saveSnapshot` grava em `captured_at` desde a
+  // T-125a (`date(x)` também é cast válido no Postgres). Era a data UTC: entre
+  // 21:00 e 23:59 BRT ela já é amanhã, a contagem não achava o dia e o job
+  // gravava o fechamento com a data errada.
+  const todayBRT = brt.toISOString().slice(0, 10);
   const existing = await query<{ cnt: number | string }>({
     text: `SELECT COUNT(*) as cnt FROM quote_snapshots WHERE date(captured_at) = $1`,
-    values: [todayUTC],
+    values: [todayBRT],
   });
 
   if (Number(existing.rows[0].cnt) === 0) {
-    console.log(`[snapshots] Catch-up: no snapshots for ${todayUTC}, running job now`);
+    console.log(`[snapshots] Catch-up: no snapshots for ${todayBRT}, running job now`);
     await runSnapshotJob({ query });
   }
 }
