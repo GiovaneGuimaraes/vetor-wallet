@@ -129,15 +129,22 @@ Packages:
   `ensureMarketData` (guarda em memória + lock com lease em `job_locks` + relatório; nunca
   rejeita) e a coleta de hoje: dia de pregão pelo relógio da brapi, definitivo × provisório
   (18:15 BRT), upsert em lotes que nunca sobrescreve definitivo nem `history`. As buscas na brapi
-  chegam **injetadas** (`deps`) — o core não importa o `brapi-core`.
-- `packages/brapi-core` *(Integração)* — `fetchMarketListAll` (paginado, sem token) e
-  `fetchMarketClock` (`/quote/PETR4` sem token).
-- `packages/cli` — `market:collect`, que compõe os dois e roda no `DATABASE_URL`.
+  chegam **injetadas** (`deps`) — o core não importa o `brapi-core`. Desde a T-125b1 (onda 2,
+  parte 1) também grava o Ibovespa em `index_daily` (`collectIndexHistory`, 1 requisição COM
+  token por dia no máximo, depois de "hoje" e no mesmo lock), lê a série (`readIndexSeries`) e
+  expõe o CALENDÁRIO de pregões (`listIndexTradeDates`) que o backfill da onda 2b vai usar; e
+  não grava o `/list` com relógio atrasado na abertura (`skipped/clock-lagging`).
+- `packages/brapi-core` *(Integração)* — `fetchMarketListAll` (paginado, sem token),
+  `fetchMarketClock` (`/quote/PETR4` sem token) e `fetchDailyBars` (histórico `1mo`/`3mo` com
+  volume, pela fila global; prioridade `backfill` para a coleta, T-125b1).
+- `packages/cli` — `market:collect`, que compõe os dois e roda no `DATABASE_URL` (o índice só
+  com `BRAPI_TOKEN`).
+- `packages/rest-api` — `/api/benchmarks` LÊ `index_daily` (T-125b1); nunca grava.
 
 **Exceção registrada**: as quatro tabelas são **globais, sem `user_id`** (como `quote_snapshots`
 e `plans`). Nenhuma rota nova: `/api/plans` continua a única ROTA sem filtro por usuário, e
 **nenhuma rota exporta a base bruta** (termos da brapi proíbem redistribuir). Ondas seguintes:
-backfill de 15 dias, Ibovespa e disparo no boot (2); leitura nos gráficos e no `/api/market` (3).
+backfill de 15 dias dos tickers e disparo no boot (2b); leitura nos gráficos e no `/api/market` (3).
 Detalhe em `packages/market-data-core/CLAUDE.md`.
 
 ---
@@ -244,6 +251,10 @@ Packages:
 - `packages/insights-core` *(Core, T-099c)* — acumulado do período e série diária de benchmarks
   (T-068), e o job de insights horários. Não importa outro core: o retorno
   da carteira vive no `portfolio-core` e a rota `/api/benchmarks` junta os dois (T-121).
+  Para o Ibovespa é PURO desde a T-125b1 (`ibovespaSeriesFromCloses`,
+  `ibovespaReturnFromCloses`, `coversWindow`): os fechamentos vêm do `index_daily`
+  (`market-data-core`) ou, se o banco não cobre a janela, do `brapi-core` pela fila global — a
+  rota costura os três.
 - `packages/rest-api` — `/api/benchmarks`, `/api/benchmarks/history?days=`,
 - `packages/web/src/routes` — gráfico de comparação.
 

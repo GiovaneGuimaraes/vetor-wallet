@@ -41,7 +41,12 @@ export function fetchDailyHistory(ticker: string): Promise<TickerHistory> {
   const forget = () => {
     if (inFlight.get(ticker) === p) inFlight.delete(ticker);
   };
-  const p: Promise<TickerHistory> = enqueueBrapi(() => requestDailyHistory(ticker), 'history').then(
+  // O contrato dos gráficos (`TickerHistory`) é só data + fechamento: o volume
+  // que `requestDailyHistory` devolve desde a T-125b1 não vai para o web.
+  const p: Promise<TickerHistory> = enqueueBrapi(async () => {
+    const bars = await requestDailyHistory(ticker, '3mo');
+    return { ...bars, points: bars.points.map(({ date, close }) => ({ date, close })) };
+  }, 'history').then(
     (value) => {
       forget();
       cache.set(ticker, { value, expiresAt: Date.now() + HISTORY_CACHE_TTL_MS });

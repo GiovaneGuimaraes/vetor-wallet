@@ -578,6 +578,9 @@ importers:
       '@vetor-wallet/insights-core':
         specifier: workspace:*
         version: link:../insights-core
+      '@vetor-wallet/market-data-core':
+        specifier: workspace:*
+        version: link:../market-data-core
       '@vetor-wallet/operations-core':
         specifier: workspace:*
         version: link:../operations-core

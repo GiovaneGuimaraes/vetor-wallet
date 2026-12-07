@@ -1,11 +1,12 @@
 import { randomUUID } from 'crypto';
 import type { Query } from '@vetor-wallet/query';
 import { acquireJobLock } from './acquireJobLock';
+import { collectIndexHistory, IBOVESPA_SYMBOL } from './collectIndexHistory';
 import { collectToday } from './collectToday';
-import { emptyReport, type CollectTodayReport } from './emptyReport';
+import { emptyIndexReport, emptyReport, type CollectTodayReport } from './emptyReport';
 import { errorMessage } from './errorMessage';
 import { releaseJobLock } from './releaseJobLock';
-import type { MarketDataDeps, MarketDataReport } from './types';
+import type { IndexReport, MarketDataDeps, MarketDataReport } from './types';
 
 /** Nome da linha de `job_locks` desta coleta. */
 export const MARKET_DATA_LOCK = 'market-data';
@@ -21,8 +22,9 @@ export interface EnsureMarketDataParams {
 let inFlight: Promise<MarketDataReport> | null = null;
 
 /**
- * Ponto de entrada da coleta de dados de mercado (T-125a). Nesta onda faz só
- * "hoje" (`collectToday`); a onda 2 pluga o backfill aqui.
+ * Ponto de entrada da coleta de dados de mercado (T-125a). Faz "hoje"
+ * (`collectToday`) e, em seguida, o Ibovespa em `index_daily`
+ * (`collectIndexHistory`, T-125b1); a onda 2b pluga o backfill aqui.
  *
  * Duas travas contra coleta dupla:
  * - **em memória**: chamada concorrente no mesmo processo recebe a MESMA
@@ -48,6 +50,7 @@ async function run(params: EnsureMarketDataParams): Promise<MarketDataReport> {
   const started = now();
   const holder = `${process.pid}-${randomUUID()}`;
   let partial: CollectTodayReport;
+  let index: IndexReport = emptyIndexReport(IBOVESPA_SYMBOL);
 
   try {
     const acquired = await acquireJobLock({ query, name: MARKET_DATA_LOCK, holder, now: started });
@@ -56,6 +59,14 @@ async function run(params: EnsureMarketDataParams): Promise<MarketDataReport> {
     } else {
       try {
         partial = await collectToday({ query, deps, now: started });
+        // Depois de "hoje", no MESMO lock. Nunca lança: falha do índice fica
+        // em `index` e não invalida a coleta de hoje.
+        index = await collectIndexHistory({
+          query,
+          deps,
+          now: started,
+          lastTradeDate: partial.tradeDate,
+        });
       } finally {
         await releaseJobLock({ query, name: MARKET_DATA_LOCK, holder }).catch((err) =>
           console.error(
@@ -71,14 +82,19 @@ async function run(params: EnsureMarketDataParams): Promise<MarketDataReport> {
 
   const report: MarketDataReport = {
     ...partial,
+    index,
+    requestsWithToken: index.requestsWithToken,
     durationMs: now().getTime() - started.getTime(),
   };
-  const log = report.status === 'failed' ? console.error : console.log;
+  const log = report.status === 'failed' || index.status === 'failed' ? console.error : console.log;
   log(
     `[market-data] ${report.status}${report.reason ? `/${report.reason}` : ''} ` +
       `tradeDate=${report.tradeDate} final=${report.isFinal} inserted=${report.inserted} ` +
       `updated=${report.updated} unchanged=${report.unchanged} pages=${report.pages} ` +
-      `in ${report.durationMs}ms${report.error ? ` — ${report.error}` : ''}`
+      `index=${index.status}${index.reason ? `/${index.reason}` : ''} ` +
+      `(+${index.inserted}/~${index.updated}) withToken=${report.requestsWithToken} ` +
+      `in ${report.durationMs}ms${report.error ? ` — ${report.error}` : ''}` +
+      `${index.error ? ` — index: ${index.error}` : ''}`
   );
   return report;
 }

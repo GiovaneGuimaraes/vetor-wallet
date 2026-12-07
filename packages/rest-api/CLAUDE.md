@@ -104,6 +104,8 @@ Na T-099c (Ciclo 19) saiu o resto, esvaziando `services/`:
   (ou o entry, no boot).
 - `@vetor-wallet/insights-core` (de `services/{benchmarks,benchmarkHistory}.ts`)
   — benchmarks CDI/Ibovespa. O job horário saiu na T-109a.
+- `@vetor-wallet/market-data-core` (T-125b1) — `readIndexSeries` para o Ibovespa
+  do `/api/benchmarks` (só leitura; quem grava `index_daily` é a coleta).
 - `@vetor-wallet/auth-core` (de `api/auth/service.ts`) — credenciais, perfil e
   papéis. `auth/middleware.ts` e `auth/router.ts` **ficam aqui** (são Express) e
   importam do package; os testes que sobem app Express (`middleware.test.ts`,

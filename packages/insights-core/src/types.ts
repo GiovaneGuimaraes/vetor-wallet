@@ -3,9 +3,3 @@ export interface BcbRateRow {
   data: string;
   valor: string;
 }
-
-/** Ponto de histórico da brapi: `date` é epoch em SEGUNDOS, `close` o fechamento. */
-export interface BrapiHistoryPoint {
-  date: number;
-  close: number;
-}

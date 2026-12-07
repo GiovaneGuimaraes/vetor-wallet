@@ -21,6 +21,18 @@ process.env.DATABASE_URL = `file:${testDbPath.replace(/\\/g, '/')}`;
 // forma de conseguir uma sessão. Nenhum teste bate na AWS.
 installFakeCognito();
 
+// T-125b1: espião sobre o `fetchDailyBars` ORIGINAL (que vai à brapi pela fila
+// global) — prova quando a rota usa o banco e quando cai na brapi.
+vi.mock('@vetor-wallet/brapi-core', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@vetor-wallet/brapi-core')>();
+  return { ...original, fetchDailyBars: vi.fn(original.fetchDailyBars) };
+});
+
+/** `YYYY-MM-DD` de hoje em BRT, deslocado de `delta` dias (mesma âncora da rota). */
+function brtDate(delta = 0): string {
+  return new Date(Date.now() - 3 * 60 * 60 * 1000 + delta * 86_400_000).toISOString().slice(0, 10);
+}
+
 interface SeriesPoint {
   date: string;
   value: number;
@@ -87,9 +99,9 @@ describe('GET /api/benchmarks/history (T-068)', () => {
       if (url.includes('bcb.gov.br')) {
         return new Response(JSON.stringify(bcbRows), { status: 200 });
       }
-      // Data BRT de hoje (mesma âncora da rota, padrão hourlyInsights.ts) — meio-dia
-      // UTC dessa data garante que buildIbovespaSeries (que data em UTC) produza um
-      // ponto dentro da janela [from, to] em qualquer horário de execução.
+      // Data BRT de hoje (mesma âncora da rota) — meio-dia UTC dessa data cai no
+      // mesmo dia em São Paulo, então o `requestDailyHistory` do brapi-core
+      // produz um ponto dentro da janela [from, to] em qualquer horário.
       const brtDate = new Date(Date.now() - 3 * 60 * 60 * 1000);
       const year = brtDate.getUTCFullYear();
       const month = String(brtDate.getUTCMonth() + 1).padStart(2, '0');
@@ -107,9 +119,14 @@ describe('GET /api/benchmarks/history (T-068)', () => {
       return new Response(JSON.stringify(response), { status: 200 });
     });
 
+    const { fetchDailyBars } = await import('@vetor-wallet/brapi-core');
+    vi.mocked(fetchDailyBars).mockClear();
+
     const res = await agent.get('/api/benchmarks/history?days=30');
     expect(res.status).toBe(200);
     expect(res.body.period.from < res.body.period.to).toBe(true);
+    // Banco vazio → não cobre a janela → brapi pela fila global, 3 meses, prioridade de gráfico.
+    expect(fetchDailyBars).toHaveBeenCalledWith('^BVSP', { range: '3mo', priority: 'history' });
 
     const cdi = res.body.cdi as SeriesPoint[];
     expect(cdi).toHaveLength(2);
@@ -132,5 +149,36 @@ describe('GET /api/benchmarks/history (T-068)', () => {
     expect(res.status).toBe(200);
     expect(res.body.cdi).toBeNull();
     expect(res.body.ibovespa).toBeNull();
+  });
+
+  it('index_daily cobre a janela: Ibovespa sai do banco e a brapi não é chamada', async () => {
+    const { db } = await import('@vetor-wallet/db');
+    // Um ponto por dia nos últimos 40 dias: cobre o início e o fim da janela de 30.
+    for (let d = -40; d <= 0; d++) {
+      await db.execute({
+        sql: `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at)
+              VALUES ('^BVSP', ?, ?, 'history', 1, '2026-12-01T00:00:00.000Z')`,
+        args: [brtDate(d), 100_000 - d],
+      });
+    }
+    const brapiCalls: string[] = [];
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('bcb.gov.br')) return new Response('[]', { status: 200 });
+      brapiCalls.push(url);
+      return new Response('boom', { status: 500 });
+    });
+    const { fetchDailyBars } = await import('@vetor-wallet/brapi-core');
+    vi.mocked(fetchDailyBars).mockClear();
+
+    const res = await agent.get('/api/benchmarks/history?days=30');
+
+    expect(res.status).toBe(200);
+    expect(fetchDailyBars).not.toHaveBeenCalled();
+    expect(brapiCalls).toEqual([]);
+    const ibov = res.body.ibovespa as SeriesPoint[];
+    expect(ibov[0].date).toBe(res.body.period.from);
+    expect(ibov[ibov.length - 1]).toEqual({ date: res.body.period.to, value: 100_000 });
+    expect(ibov.every((p, i) => i === 0 || p.date > ibov[i - 1].date)).toBe(true);
   });
 });

@@ -453,7 +453,8 @@ CREATE TABLE IF NOT EXISTS market_tickers (
   ticker TEXT PRIMARY KEY, name TEXT, sector TEXT, subsector TEXT,
   asset_type TEXT, sub_type TEXT, updated_at TEXT NOT NULL
 );
--- Índices (Ibovespa): só a tabela na T-125a; quem escreve é a onda 2.
+-- Índices (Ibovespa): tabela na T-125a; escrita (source='history', definitivo
+-- nunca sobrescrito) e leitura pelo market-data-core desde a T-125b1.
 CREATE TABLE IF NOT EXISTS index_daily (
   symbol TEXT NOT NULL, trade_date TEXT NOT NULL, close REAL NOT NULL,
   source TEXT NOT NULL, is_final INTEGER NOT NULL CHECK(is_final IN (0,1)),

@@ -3,8 +3,10 @@
 Client HTTP da [brapi.dev](https://brapi.dev) do Vetor Wallet, extraído de
 `packages/rest-api/src/api/services/quotes.ts` e `tickers.ts` na T-098
 (Ciclo 19 — arquitetura em módulos). Categoria **Integração**, módulo
-**Portfolio** (ver `docs/MODULES.md`/`docs/PACKAGES.md`). Consumido pelo `rest-api`, pelo
-`insights-core` e pelo `portfolio-core` (coleta de snapshots, T-120).
+**Portfolio** (ver `docs/MODULES.md`/`docs/PACKAGES.md`). Consumido pelo `rest-api`,
+pelo `portfolio-core` (coleta de snapshots, T-120) e pelo `cli` (`market:collect`
+injeta as funções no `market-data-core`). O `insights-core` não fala mais com a
+brapi desde a T-125b1.
 
 ## Estrutura
 
@@ -16,6 +18,7 @@ src/
 │               # fetchQuotesStrict() lança. Timeout 5s
 ├── brapiQueue.ts         # enqueueBrapi(): a fila global (1 requisição por vez)
 ├── fetchDailyHistory.ts  # histórico 3mo/1d com cache de 12h + coalescência
+├── fetchDailyBars.ts     # histórico 1mo|3mo COM volume, pela fila, sem cache (T-125b1)
 ├── requestDailyHistory.ts # a requisição crua do histórico (sem fila/cache)
 ├── BrapiStatusError.ts   # erro de status não-ok, com `status`
 ├── fetchMarketListAll.ts # universo inteiro do /quote/list, paginado (T-125a)
@@ -55,6 +58,21 @@ src/
   duas cotações seriais. Motivo (revisão da PR #284): com cache frio, ~16
   históricos da página na frente de 10 cotações a 600 ms estouravam o teto de
   10 s e a carteira ficava "sem cotação".
+- **3ª prioridade, `backfill` (T-125b1)**: abaixo de `history` — ordem cotação >
+  histórico de gráfico > backfill. É a coleta em segundo plano do
+  `market-data-core` (o Ibovespa em `index_daily`; o backfill de tickers da onda
+  2b): ninguém olhando a tela espera por ela, então só roda com as outras filas
+  vazias. Teste da ordem com as 3 filas em `src/dailyBars.test.ts`.
+- **Ibovespa passa pela fila (T-125b1).** Até aqui o `insights-core` chamava
+  `^BVSP` com `fetch` próprio, FORA da fila (429 contra ela no grátis) e com
+  `range=5y&interval=1mo`/`2y`, que o grátis recusa. Agora todo histórico do
+  `^BVSP` sai daqui: `fetchDailyBars(ticker, { range: '1mo'|'3mo', priority })`
+  — `requestDailyHistory` generalizado com `range` e `volume` por ponto
+  (`DailyBar`), **sem cache** (o cache disto é o banco; a rota só cai aqui quando
+  `index_daily` não cobre a janela) e com coalescência por `ticker|range` (quem
+  chega depois herda a prioridade de quem pediu primeiro). `fetchDailyHistory`
+  (gráficos, cache 12 h) segue igual e **tira o volume** antes de cachear: o
+  contrato `TickerHistory` do web não mudou.
 - **Promise compartilhada só rejeita com erro REAL da brapi** (rede, timeout,
   status não-ok) — nunca com o teto de tempo de um chamador. O teto é aplicado
   localmente por quem o tem (`withinBudget`); o job sempre roda. Um job

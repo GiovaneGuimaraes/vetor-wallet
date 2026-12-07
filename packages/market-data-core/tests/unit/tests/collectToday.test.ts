@@ -173,6 +173,49 @@ describe('collectToday', () => {
     expect(calls[2].values).toHaveLength(4 * 7); // catálogo: todos os itens
   });
 
+  describe('relógio atrasado na abertura (clock-lagging, T-125b1)', () => {
+    // Segunda 2026-12-07; o relógio ainda aponta a sexta 2026-12-04.
+    const MONDAY_10_05 = new Date('2026-12-07T13:05:00.000Z');
+    const MONDAY_09_30 = new Date('2026-12-07T12:30:00.000Z');
+
+    it('dia útil 10:05 BRT com relógio na véspera → skipped, nem busca a lista, nada gravado', async () => {
+      const { query, calls } = makeTestQuery();
+      const d = deps([item('AAAA3')]);
+
+      const report = await collectToday({ query, deps: d, now: MONDAY_10_05 });
+
+      expect(report).toMatchObject({
+        status: 'skipped',
+        reason: 'clock-lagging',
+        tradeDate: '2026-12-04',
+        isFinal: null,
+        inserted: 0,
+      });
+      expect(d.fetchMarketListAll).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
+    });
+
+    it('dia útil 09:30 BRT com relógio na véspera → grava a véspera como definitiva', async () => {
+      const { query, calls } = makeTestQuery([{ rows: [] }, { rowCount: 1 }, { rowCount: 1 }]);
+
+      const report = await collectToday({ query, deps: deps([item('AAAA3')]), now: MONDAY_09_30 });
+
+      expect(report).toMatchObject({
+        status: 'collected',
+        tradeDate: '2026-12-04',
+        isFinal: true,
+        inserted: 1,
+      });
+      expect(calls).toHaveLength(3);
+    });
+
+    it('sábado com relógio na sexta → comportamento antigo (grava)', async () => {
+      const { query } = makeTestQuery([{ rows: [] }, { rowCount: 1 }, { rowCount: 1 }]);
+      const report = await collectToday({ query, deps: deps([item('AAAA3')]), now: SATURDAY_NOON });
+      expect(report).toMatchObject({ status: 'collected', reason: null, inserted: 1 });
+    });
+  });
+
   it('dia inteiro já definitivo (sábado/feriado, 2ª coleta) → zero escrita', async () => {
     const { query, calls } = makeTestQuery([
       { rows: [{ ticker: 'AAAA3', is_final: 1, source: 'list' }] },

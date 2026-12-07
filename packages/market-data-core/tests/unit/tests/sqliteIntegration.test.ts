@@ -182,6 +182,45 @@ describe('market-data-core contra o SQLite real', () => {
     expect(await execute('SELECT * FROM job_locks')).toEqual([]);
   });
 
+  it('índice: grava, 2ª execução não gasta requisição, definitivo nunca é sobrescrito, leitura ordena', async () => {
+    await execute('DELETE FROM index_daily');
+    const fetchIndexHistory = jest.fn(async () => [
+      { date: '2026-12-04', close: 130, volume: null },
+      { date: '2026-12-03', close: 129, volume: null },
+    ]);
+    const d = { ...deps([item('AAAA3', 1)]), fetchIndexHistory };
+
+    const r1 = await ensureMarketData({ query, deps: d, now: () => SATURDAY });
+    expect(r1).toMatchObject({ requestsWithToken: 1, index: { inserted: 2 } });
+    const r2 = await ensureMarketData({ query, deps: d, now: () => SATURDAY });
+    expect(r2).toMatchObject({ requestsWithToken: 0, index: { reason: 'up-to-date' } });
+    expect(fetchIndexHistory).toHaveBeenCalledTimes(1);
+
+    const { upsertIndexDaily } = await import('src/upsertIndexDaily');
+    const affected = await upsertIndexDaily({
+      query,
+      rows: [
+        { symbol: '^BVSP', tradeDate: '2026-12-04', close: 1, isFinal: false, capturedAt: 'x' },
+      ],
+    });
+    expect(affected).toBe(0);
+
+    const { readIndexSeries } = await import('src/readIndexSeries');
+    const { listIndexTradeDates } = await import('src/listIndexTradeDates');
+    expect(
+      await readIndexSeries({ query, symbol: '^BVSP', from: '2026-12-01', to: '2026-12-05' })
+    ).toEqual([
+      { date: '2026-12-03', close: 129 },
+      { date: '2026-12-04', close: 130 },
+    ]);
+    expect(await listIndexTradeDates({ query, from: '2026-12-04', to: '2026-12-04' })).toEqual([
+      '2026-12-04',
+    ]);
+    expect(await execute('SELECT DISTINCT source, is_final FROM index_daily')).toEqual([
+      { source: 'history', is_final: 1 },
+    ]);
+  });
+
   it('lock liberado mesmo quando a coleta quebra no meio', async () => {
     const broken: MarketDataDeps = {
       ...deps([]),

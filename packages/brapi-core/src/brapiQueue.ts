@@ -13,10 +13,20 @@
  * cotações da carteira e estouravam o teto de 10 s do modo tolerante
  * (carteira "sem cotação"). Não há preempção: uma cotação que chega com um
  * histórico em voo espera só aquele terminar (cada requisição tem timeout).
+ *
+ * **3ª prioridade, `backfill` (T-125b1)**: abaixo de `history`. É a coleta em
+ * segundo plano do `market-data-core` (Ibovespa em `index_daily`; o backfill
+ * de tickers da onda 2b) — ninguém está esperando por ela na tela, então só
+ * roda com as outras duas filas vazias. Ordem: cotação > histórico de gráfico
+ * > backfill.
  */
-export type BrapiPriority = 'quote' | 'history';
+export type BrapiPriority = 'quote' | 'history' | 'backfill';
 
-const queues: Record<BrapiPriority, (() => Promise<void>)[]> = { quote: [], history: [] };
+const queues: Record<BrapiPriority, (() => Promise<void>)[]> = {
+  quote: [],
+  history: [],
+  backfill: [],
+};
 let running = false;
 /** Invalida executores antigos em `_resetBrapiQueue` (testes). */
 let generation = 0;
@@ -26,7 +36,7 @@ async function pump(gen: number): Promise<void> {
   running = true;
   try {
     while (gen === generation) {
-      const next = queues.quote.shift() ?? queues.history.shift();
+      const next = queues.quote.shift() ?? queues.history.shift() ?? queues.backfill.shift();
       if (!next) break;
       await next(); // nunca lança: o job é embrulhado em enqueueBrapi
     }
@@ -61,5 +71,6 @@ export function _resetBrapiQueue(): void {
   generation++;
   queues.quote.length = 0;
   queues.history.length = 0;
+  queues.backfill.length = 0;
   running = false;
 }

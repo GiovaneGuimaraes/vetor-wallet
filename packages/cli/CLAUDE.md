@@ -46,10 +46,15 @@ pnpm --filter vetor-wallet-cli market:collect
 ```
 
 Roda `ensureMarketData` (`market-data-core`) no `DATABASE_URL` e imprime o
-relatório JSON. Não usa `BRAPI_TOKEN` (`/quote/list` e `/quote/PETR4` vão sem
-token, não gastam cota). Rodar 2× é seguro: o dia já definitivo não é reescrito,
-e o lock em `job_locks` impede duas coletas ao mesmo tempo, inclusive com a API.
-Sai com 1 só em `status: 'failed'`; `skipped` (lock ocupado, relógio fora) sai 0.
+relatório JSON. `/quote/list` e `/quote/PETR4` vão sem token (não gastam cota).
+**Com `BRAPI_TOKEN`** (T-125b1) também grava o Ibovespa em `index_daily`: 1
+requisição `^BVSP?range=1mo` pela fila global, prioridade `backfill`, no máximo
+1 por dia (o core decide — `index.reason: 'up-to-date'` quando pula); sem token o
+índice sai `skipped/no-token`. `requestsWithToken` no relatório conta o que gastou
+cota. Rodar 2× é seguro: o dia já definitivo não é reescrito, e o lock em
+`job_locks` impede duas coletas ao mesmo tempo, inclusive com a API. Sai com 1
+só em `status: 'failed'`; `skipped` (lock ocupado, relógio fora ou atrasado) e
+falha só do índice saem 0.
 
 ### Pluggy: primeiro vincular o item, depois sincronizar (T-089a)
 
