@@ -71,8 +71,11 @@ describe('GET /api/benchmarks/history (T-068)', () => {
       .send({ email: 'bench-history@test.com', password: 'password123' });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    // T-125c: o fallback passa pelo `loadTickerHistory`, que lembra "já buscou hoje".
+    const { _resetTickerHistoryMemo } = await import('@vetor-wallet/market-data-core');
+    _resetTickerHistoryMemo();
   });
 
   it('exige sessão', async () => {
@@ -153,6 +156,8 @@ describe('GET /api/benchmarks/history (T-068)', () => {
 
   it('index_daily cobre a janela: Ibovespa sai do banco e a brapi não é chamada', async () => {
     const { db } = await import('@vetor-wallet/db');
+    // T-125c: a ida à brapi do 1º teste gravou o ponto dela em index_daily.
+    await db.execute(`DELETE FROM index_daily`);
     // Um ponto por dia nos últimos 40 dias: cobre o início e o fim da janela de 30.
     for (let d = -40; d <= 0; d++) {
       await db.execute({
@@ -223,5 +228,39 @@ describe('GET /api/benchmarks/history (T-068)', () => {
     expect(fetchDailyBars).not.toHaveBeenCalled();
     expect(ok.body.ibovespa).not.toBeNull();
     await db.execute(`DELETE FROM market_daily`);
+  });
+
+  it('T-125c: janela maior que 3 meses não vai à brapi a cada request — busca 1×, grava, conta chart', async () => {
+    const { db } = await import('@vetor-wallet/db');
+    await db.execute(`DELETE FROM index_daily`);
+    await db.execute(`DELETE FROM brapi_usage`);
+    // 3 meses de candles até ontem (meio-dia UTC de cada dia cai no mesmo dia em SP).
+    const historicalDataPrice = Array.from({ length: 91 }, (_, i) => ({
+      date: Math.floor(Date.parse(`${brtDate(i - 91)}T12:00:00Z`) / 1000),
+      close: 120_000 + i,
+    }));
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      if (String(input).includes('bcb.gov.br')) return new Response('[]', { status: 200 });
+      return new Response(JSON.stringify({ results: [{ historicalDataPrice }] }), { status: 200 });
+    });
+    const { fetchDailyBars } = await import('@vetor-wallet/brapi-core');
+    vi.mocked(fetchDailyBars).mockClear();
+
+    const first = await agent.get('/api/benchmarks/history?days=365');
+    expect(first.status).toBe(200);
+    expect(fetchDailyBars).toHaveBeenCalledTimes(1);
+    expect((first.body.ibovespa as SeriesPoint[]).length).toBeGreaterThan(80);
+    const stored = await db.execute(`SELECT COUNT(*) AS n FROM index_daily`);
+    expect(Number(stored.rows[0].n)).toBe(91);
+    const counted = await db.execute(`SELECT kind, requests FROM brapi_usage`);
+    expect(counted.rows.map((r) => ({ ...r }))).toEqual([{ kind: 'chart', requests: 1 }]);
+
+    // "API reiniciada" (memória limpa): a série de 3 meses do banco basta.
+    const { _resetTickerHistoryMemo } = await import('@vetor-wallet/market-data-core');
+    _resetTickerHistoryMemo();
+    const second = await agent.get('/api/benchmarks/history?days=365');
+    expect(fetchDailyBars).toHaveBeenCalledTimes(1);
+    expect(second.body.ibovespa).toEqual(first.body.ibovespa);
+    await db.execute(`DELETE FROM index_daily`);
   });
 });
