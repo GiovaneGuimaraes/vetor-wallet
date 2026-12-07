@@ -42,13 +42,15 @@ const brtDate = (delta = 0) =>
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => brtDate(from + i));
 
-async function seedDaily(ticker: string, dates: string[], close = 500, assetType = 'stock') {
-  for (const d of dates) {
-    await db.execute({
-      sql: `INSERT INTO market_daily VALUES (?, ?, ?, 1.25, 1000000, NULL, ?, 'list', 1, ?)`,
-      args: [d, ticker, close, assetType, `${d}T21:30:00.000Z`],
-    });
-  }
+// Um INSERT só (multi-row): 90 INSERTs avulsos estouravam os 5 s do teste com a
+// suíte inteira rodando em paralelo.
+async function seedDaily(ticker: string, dates: string[], close = 500) {
+  const values = dates
+    .map(
+      (d) => `('${d}','${ticker}',${close},1.25,1000000,NULL,'stock','list',1,'${d}T21:30:00.000Z')`
+    )
+    .join(',');
+  await db.execute(`INSERT INTO market_daily VALUES ${values}`);
 }
 
 async function makeApp() {
@@ -251,12 +253,10 @@ describe('GET /api/market/history/:ticker (T-125c: banco primeiro)', () => {
   });
 
   it('^BVSP lê de index_daily', async () => {
-    for (const d of range(-90, -1)) {
-      await db.execute({
-        sql: `INSERT INTO index_daily VALUES ('^BVSP', ?, 130000, 'history', 1, ?)`,
-        args: [d, `${d}T21:00:00.000Z`],
-      });
-    }
+    const rows = range(-90, -1).map(
+      (d) => `('^BVSP','${d}',130000,'history',1,'${d}T21:00:00.000Z')`
+    );
+    await db.execute(`INSERT INTO index_daily VALUES ${rows.join(',')}`);
     const res = await agent.get(`/api/market/history/${encodeURIComponent('^BVSP')}`);
     expect(res.status).toBe(200);
     expect(historyCalls).toEqual([]);
