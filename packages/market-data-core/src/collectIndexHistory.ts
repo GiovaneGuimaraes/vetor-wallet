@@ -78,6 +78,7 @@ export async function collectIndexHistory(params: CollectIndexHistoryParams): Pr
 
     report.requestsWithToken = 1;
     const bars: DailyBar[] = await deps.fetchIndexHistory(symbol);
+    report.charged = 1;
 
     const byDate = new Map(existing.map((r) => [r.tradeDate, r]));
     const capturedAt = now.toISOString();

@@ -621,6 +621,32 @@ describe('initDb — dados de mercado (T-125a)', () => {
     await expect(
       db.execute(`INSERT INTO brapi_usage (usage_date, kind, requests) VALUES ('2026-12-01','x',1)`)
     ).rejects.toThrow(/CHECK/);
+    await expect(
+      db.execute(
+        `INSERT INTO brapi_usage (usage_date, kind, requests) VALUES ('2026-12-01','chart',1)`
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it('brapi_usage (T-125c): banco da T-125b2 ganha o kind chart sem perder contagem', async () => {
+    const { widenBrapiUsageKinds } = await import('./migrations');
+    await db.execute('DROP TABLE brapi_usage');
+    await db.execute(`CREATE TABLE brapi_usage (
+      usage_date TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('index','priority','universe')),
+      requests INTEGER NOT NULL, PRIMARY KEY (usage_date, kind))`);
+    await db.execute(`INSERT INTO brapi_usage VALUES ('2026-12-01','universe',7)`);
+    const chart = () => db.execute(`INSERT INTO brapi_usage VALUES ('2026-12-02','chart',1)`);
+    await expect(chart()).rejects.toThrow(/CHECK/);
+
+    await widenBrapiUsageKinds();
+    await widenBrapiUsageKinds(); // idempotente
+    await expect(chart()).resolves.toBeDefined();
+    const rows = await db.execute('SELECT kind, requests FROM brapi_usage ORDER BY usage_date');
+    expect(rows.rows.map((r) => [r.kind, Number(r.requests)])).toEqual([
+      ['universe', 7],
+      ['chart', 1],
+    ]);
   });
 
   it('market_backfill_attempts (T-125b2): ticker é a PK; checked_through opcional', async () => {

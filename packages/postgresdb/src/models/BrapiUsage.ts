@@ -12,8 +12,8 @@ export class BrapiUsage extends Model {
   declare usageDate: string;
 
   @PrimaryKey
-  @Column({ type: DataType.ENUM('index', 'priority', 'universe'), allowNull: false })
-  declare kind: 'index' | 'priority' | 'universe';
+  @Column({ type: DataType.ENUM('index', 'priority', 'universe', 'chart'), allowNull: false })
+  declare kind: 'index' | 'priority' | 'universe' | 'chart';
 
   @Column({ type: DataType.INTEGER, allowNull: false })
   declare requests: number;

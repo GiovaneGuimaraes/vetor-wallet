@@ -1,7 +1,10 @@
 import type { Query } from '@vetor-wallet/query';
 
-/** O que gastou cota (requisição COM token): índice, prioritário ou universo. */
-export type BrapiUsageKind = 'index' | 'priority' | 'universe';
+/**
+ * O que gastou cota (requisição COM token): índice, prioritário ou universo
+ * (o job), ou `chart` — a ida das ROTAS dos gráficos à brapi (T-125c).
+ */
+export type BrapiUsageKind = 'index' | 'priority' | 'universe' | 'chart';
 
 export interface AddBrapiUsageParams {
   query: Query;
@@ -11,9 +14,9 @@ export interface AddBrapiUsageParams {
 }
 
 /**
- * +1 no contador de `(usageDate, kind)` em `brapi_usage` (T-125b2). Chamado
- * por requisição FEITA, inclusive a que falhou: a brapi só cobra 200, o teto
- * conta tentativa — conta conservadora, nunca a favor de estourar.
+ * +1 no contador de `(usageDate, kind)` em `brapi_usage` (T-125b2). Desde a
+ * T-125c, só por requisição COBRADA — a brapi só cobra 200; 401/429/404/rede
+ * ficam no relatório de quem tentou, não aqui.
  */
 export async function addBrapiUsage(params: AddBrapiUsageParams): Promise<void> {
   const { query, usageDate, kind } = params;

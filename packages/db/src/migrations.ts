@@ -238,3 +238,33 @@ export async function dropGoalsSchema() {
   await db.execute('DROP INDEX IF EXISTS idx_savings_entries_goal');
   await db.execute('DROP TABLE IF EXISTS goals');
 }
+
+/**
+ * T-125c — `brapi_usage.kind` ganhou `'chart'` (a ida das rotas dos gráficos
+ * à brapi). O SQLite não altera CHECK: banco criado na T-125b2 tem a tabela
+ * com o CHECK antigo e recusaria o INSERT. Rebuild só quando o `CREATE` gravado
+ * em `sqlite_master` ainda não tem `'chart'`; idempotente (2º boot não faz
+ * nada). A tabela não tem FK nem índice próprio além da PK.
+ */
+export async function widenBrapiUsageKinds() {
+  const found = await db.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'brapi_usage'"
+  );
+  const sql = String(found.rows[0]?.sql ?? '');
+  if (sql === '' || sql.includes("'chart'")) return;
+  await db.batch(
+    [
+      `CREATE TABLE brapi_usage_t125c (
+        usage_date TEXT    NOT NULL,
+        kind       TEXT    NOT NULL CHECK(kind IN ('index','priority','universe','chart')),
+        requests   INTEGER NOT NULL,
+        PRIMARY KEY (usage_date, kind)
+      )`,
+      'INSERT INTO brapi_usage_t125c (usage_date, kind, requests) ' +
+        'SELECT usage_date, kind, requests FROM brapi_usage',
+      'DROP TABLE brapi_usage',
+      'ALTER TABLE brapi_usage_t125c RENAME TO brapi_usage',
+    ],
+    'write'
+  );
+}

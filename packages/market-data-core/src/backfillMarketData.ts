@@ -58,7 +58,8 @@ export interface BackfillMarketDataParams {
  *   candle anterior da própria resposta (o `1mo` traz dias antes da janela);
  *   sem candle anterior → NULL. `market_cap` NULL; `asset_type` do catálogo.
  *   Linha definitiva nunca é sobrescrita (`WHERE` do `upsertMarketDaily`).
- * - Cada requisição feita soma 1 em `brapi_usage` (persistido na hora).
+ * - Cada requisição COBRADA (200) soma 1 em `brapi_usage` (persistido na
+ *   hora) e no teto; a que falhou (401/429/404/rede) só conta em `requests`.
  *
  * Falha de UM ticker vira tentativa `error` e o laço segue — exceto 401
  * (token recusado) e 429 (cota/limite): aí as próximas também falhariam, então
@@ -99,7 +100,6 @@ export async function backfillMarketData(
 
     let monthly = Math.max(0, budget.monthlyCap - usage.monthTotal);
     const fetchOne = async (ticker: string, kind: 'priority' | 'universe'): Promise<void> => {
-      monthly--;
       report.requests[kind]++;
       // `undefined` = a requisição falhou (transitório); `null` = 404 (sem histórico).
       let bars: DailyBar[] | null | undefined;
@@ -109,7 +109,13 @@ export async function backfillMarketData(
         bars = undefined;
         report.stopped = stopReason(err);
       }
-      await addBrapiUsage({ query, usageDate: today, kind });
+      // Só o 200 é cobrado pela brapi (T-125c): é ele que entra no teto. A
+      // tentativa (401/429/404/rede) fica só em `requests` do relatório.
+      if (Array.isArray(bars)) {
+        monthly--;
+        report.charged[kind]++;
+        await addBrapiUsage({ query, usageDate: today, kind });
+      }
       // 401/429 não é culpa do ticker: nada de tentativa registrada (ele não
       // entra em espera) — o laço para e o resto fica pendente.
       if (report.stopped) {
@@ -182,7 +188,7 @@ export async function backfillMarketData(
 
     report.remaining = {
       run: budget.runBudget - fetched,
-      daily: daily - fetched,
+      daily: daily - report.charged.universe,
       monthly,
     };
     return report;

@@ -122,6 +122,7 @@ async function run(params: EnsureMarketDataParams): Promise<MarketDataReport> {
       `index=${tag(index.status, index.reason)} (+${index.inserted}/~${index.updated}) ` +
       `backfill=${tag(backfill.status, backfill.reason)} ` +
       `req(prio=${backfill.requests.priority},univ=${backfill.requests.universe}) ` +
+      `charged(prio=${backfill.charged.priority},univ=${backfill.charged.universe}) ` +
       `(+${backfill.inserted}/~${backfill.updated}) filled=${backfill.tickersFilled} ` +
       `pending(prio=${backfill.pendingPriority},univ=${backfill.pendingUniverse}) ` +
       `cooling=${backfill.coolingDown} stopped=${backfill.stopped} empty=${backfill.empty} errors=${backfill.errors} ` +
@@ -136,7 +137,7 @@ async function run(params: EnsureMarketDataParams): Promise<MarketDataReport> {
 
 /**
  * O índice dentro do teto mensal (T-125b2): ignora o orçamento diário, mas não
- * busca com o mês esgotado; a requisição feita entra em `brapi_usage`.
+ * busca com o mês esgotado; só a requisição COBRADA (200) entra em `brapi_usage`.
  */
 async function collectIndexWithinCap(
   query: Query,
@@ -151,8 +152,7 @@ async function collectIndexWithinCap(
     const allowRequest =
       !deps.fetchIndexHistory || (await readBrapiUsage({ query, today })).monthTotal < cap;
     const index = await collectIndexHistory({ query, deps, now, lastTradeDate, allowRequest });
-    if (index.requestsWithToken > 0)
-      await addBrapiUsage({ query, usageDate: today, kind: 'index' });
+    if (index.charged > 0) await addBrapiUsage({ query, usageDate: today, kind: 'index' });
     return index;
   } catch (err) {
     const error = errorMessage(err);

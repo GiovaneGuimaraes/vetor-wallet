@@ -38,6 +38,22 @@ export type { BrapiUsageSnapshot } from './readBrapiUsage';
 export { addBrapiUsage } from './addBrapiUsage';
 export type { BrapiUsageKind } from './addBrapiUsage';
 export { readLastTradeDate } from './readLastTradeDate';
+export {
+  loadTickerHistory,
+  HISTORY_WINDOW_DAYS,
+  _resetTickerHistoryMemo,
+} from './loadTickerHistory';
+export type {
+  FetchedTickerHistory,
+  LoadTickerHistoryParams,
+  LoadTickerHistoryResult,
+} from './loadTickerHistory';
+export { coversHistoryWindow } from './coversHistoryWindow';
+export { readTickerDaily } from './readTickerDaily';
+export type { TickerDailyRow } from './readTickerDaily';
+export { mergeSnapshotCloses } from './mergeSnapshotCloses';
+export { readLatestMarketQuotes } from './readLatestMarketQuotes';
+export type { LatestMarketQuotes } from './readLatestMarketQuotes';
 export type {
   BackfillAttempt,
   BackfillReport,

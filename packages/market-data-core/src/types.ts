@@ -65,8 +65,10 @@ export interface BackfillReport {
   from: string | null;
   to: string | null;
   tradeDates: number;
-  /** Requisições com token feitas, por tipo. */
+  /** Requisições com token TENTADAS, por tipo (inclusive as que falharam). */
   requests: { priority: number; universe: number };
+  /** Das tentadas, as COBRADAS (200) — só estas somam no `brapi_usage` e no teto (T-125c). */
+  charged: { priority: number; universe: number };
   /** Linhas de `market_daily` gravadas com `source='history'`. */
   inserted: number;
   updated: number;
@@ -134,8 +136,10 @@ export interface IndexReport {
   status: 'collected' | 'skipped' | 'failed';
   reason: 'no-token' | 'up-to-date' | 'budget' | 'not-run' | 'error' | null;
   error: string | null;
-  /** Requisições à brapi COM token feitas para o índice (0 ou 1). */
+  /** Requisições à brapi COM token TENTADAS para o índice (0 ou 1). */
   requestsWithToken: number;
+  /** Das tentadas, a COBRADA (a brapi respondeu 200): 0 ou 1 (T-125c). */
+  charged: number;
   /** Pontos válidos recebidos (até hoje BRT). */
   received: number;
   inserted: number;
