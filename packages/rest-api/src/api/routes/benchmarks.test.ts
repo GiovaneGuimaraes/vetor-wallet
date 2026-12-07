@@ -24,8 +24,15 @@ vi.mock('@vetor-wallet/brapi-core', async (importOriginal) => {
       quotes: new Map(tickers.map((t) => [t, 12])),
       failed: false,
     })),
+    // T-125b1: espião sobre o original — prova QUANDO a rota vai à brapi.
+    fetchDailyBars: vi.fn(original.fetchDailyBars),
   };
 });
+
+/** `YYYY-MM-DD` de hoje em BRT, deslocado de `delta` dias (mesma âncora da rota). */
+function brtDate(delta = 0): string {
+  return new Date(Date.now() - 3 * 60 * 60 * 1000 + delta * 86_400_000).toISOString().slice(0, 10);
+}
 
 installFakeCognito();
 
@@ -65,13 +72,25 @@ describe('GET /api/benchmarks (T-121: a rota orquestra portfolio-core + insights
   it('sem operações: período vazio e tudo null (mesmo corpo de antes)', async () => {
     const res = await agent.get('/api/benchmarks');
     expect(res.status).toBe(200);
-    const today = new Date().toISOString().split('T')[0];
+    const today = brtDate();
     expect(res.body).toEqual({
       period: { from: today, to: today },
       portfolio: null,
       cdi: null,
       ibovespa: null,
     });
+  });
+
+  it('`today` é a data BRT: às 22:00 BRT de 06/12 (01:00Z de 07/12) o período é 06/12', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T01:00:00.000Z'));
+    try {
+      const res = await agent.get('/api/benchmarks');
+      expect(res.status).toBe(200);
+      expect(res.body.period).toEqual({ from: '2026-12-06', to: '2026-12-06' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('com operação: retorno da carteira vem do portfolio-core com a cotação da rota; período parte da 1ª operação', async () => {
@@ -101,6 +120,29 @@ describe('GET /api/benchmarks (T-121: a rota orquestra portfolio-core + insights
     expect(res.body.period.from).toBe('2026-01-02');
     expect(res.body.portfolio).toBeCloseTo(20, 5);
     expect(res.body.cdi).toBeNull();
+    // Carteira de janeiro: nem o banco nem a brapi (3 meses) cobrem o início →
+    // null honesto, e a brapi nem é chamada (não gasta cota à toa).
     expect(res.body.ibovespa).toBeNull();
+    const { fetchDailyBars } = await import('@vetor-wallet/brapi-core');
+    expect(fetchDailyBars).not.toHaveBeenCalled();
+  });
+
+  it('index_daily cobre o período: Ibovespa acumulado sai do banco, sem brapi', async () => {
+    const { db } = await import('@vetor-wallet/db');
+    const rows: [string, number][] = [['2026-01-02', 100]];
+    for (let d = -6; d <= 0; d++) rows.push([brtDate(d), 110]);
+    for (const [date, close] of rows) {
+      await db.execute({
+        sql: `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at)
+              VALUES ('^BVSP', ?, ?, 'history', 1, '2026-12-01T00:00:00.000Z')`,
+        args: [date, close],
+      });
+    }
+
+    const res = await agent.get('/api/benchmarks');
+    expect(res.status).toBe(200);
+    expect(res.body.ibovespa).toBeCloseTo(10, 8);
+    const { fetchDailyBars } = await import('@vetor-wallet/brapi-core');
+    expect(fetchDailyBars).not.toHaveBeenCalled();
   });
 });

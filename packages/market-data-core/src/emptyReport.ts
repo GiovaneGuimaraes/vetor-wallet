@@ -1,7 +1,10 @@
 import type { IndexReport, MarketDataReport } from './types';
 
 /** Relatório da coleta de HOJE — o que `collectToday` devolve (sem índice nem tempo). */
-export type CollectTodayReport = Omit<MarketDataReport, 'durationMs' | 'index' | 'requestsWithToken'>;
+export type CollectTodayReport = Omit<
+  MarketDataReport,
+  'durationMs' | 'index' | 'requestsWithToken'
+>;
 
 /** Relatório zerado: base de todo desfecho (coletado, pulado ou falho). */
 export function emptyReport(): CollectTodayReport {

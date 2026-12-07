@@ -199,7 +199,9 @@ describe('market-data-core contra o SQLite real', () => {
     const { upsertIndexDaily } = await import('src/upsertIndexDaily');
     const affected = await upsertIndexDaily({
       query,
-      rows: [{ symbol: '^BVSP', tradeDate: '2026-12-04', close: 1, isFinal: false, capturedAt: 'x' }],
+      rows: [
+        { symbol: '^BVSP', tradeDate: '2026-12-04', close: 1, isFinal: false, capturedAt: 'x' },
+      ],
     });
     expect(affected).toBe(0);
 

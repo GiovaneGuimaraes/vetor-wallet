@@ -1,9 +1,9 @@
 export { fetchCDIAccumulated } from './fetchCDIAccumulated';
-export { fetchIbovespaReturn } from './fetchIbovespaReturn';
 export { buildCdiIndexSeries } from './buildCdiIndexSeries';
-export { buildIbovespaSeries } from './buildIbovespaSeries';
-export { brapiRangeForDays } from './brapiRangeForDays';
 export { clampSeriesToWindow } from './clampSeriesToWindow';
 export { fetchCdiSeries } from './fetchCdiSeries';
-export { fetchIbovespaSeries } from './fetchIbovespaSeries';
-export type { BcbRateRow, BrapiHistoryPoint } from './types';
+export { addDays } from './addDays';
+export { coversWindow, COVERAGE_SLACK_DAYS } from './coversWindow';
+export { ibovespaSeriesFromCloses } from './ibovespaSeriesFromCloses';
+export { ibovespaReturnFromCloses } from './ibovespaReturnFromCloses';
+export type { BcbRateRow } from './types';

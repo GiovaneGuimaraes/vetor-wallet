@@ -5,7 +5,12 @@ import { toIsoDate } from 'src/toIsoDate';
 import { makeTestQuery } from 'tests/unit/testQuery';
 
 const rows = [
-  { trade_date: '2026-12-03', close: '120.5', is_final: 1, captured_at: '2026-12-04T12:00:00.000Z' },
+  {
+    trade_date: '2026-12-03',
+    close: '120.5',
+    is_final: 1,
+    captured_at: '2026-12-04T12:00:00.000Z',
+  },
   // como o `pg` devolve: DATE e TIMESTAMPTZ viram Date, is_final texto
   {
     trade_date: new Date(2026, 11, 4),
@@ -26,7 +31,12 @@ describe('toIsoDate', () => {
 describe('readIndexDaily', () => {
   it('filtra símbolo e janela no SQL e normaliza os tipos', async () => {
     const { query, calls } = makeTestQuery([{ rows }]);
-    const out = await readIndexDaily({ query, symbol: '^BVSP', from: '2026-12-01', to: '2026-12-06' });
+    const out = await readIndexDaily({
+      query,
+      symbol: '^BVSP',
+      from: '2026-12-01',
+      to: '2026-12-06',
+    });
     expect(calls[0].text).toContain('ORDER BY trade_date');
     expect(calls[0].values).toEqual(['^BVSP', '2026-12-01', '2026-12-06']);
     expect(out).toEqual([

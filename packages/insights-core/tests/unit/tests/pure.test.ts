@@ -1,8 +1,6 @@
 import { bcbDateToIso } from 'src/bcbDateToIso';
 import { isoToBcbDate } from 'src/isoToBcbDate';
-import { brapiRangeForDays } from 'src/brapiRangeForDays';
 import { buildCdiIndexSeries } from 'src/buildCdiIndexSeries';
-import { buildIbovespaSeries } from 'src/buildIbovespaSeries';
 import { clampSeriesToWindow } from 'src/clampSeriesToWindow';
 
 describe('isoToBcbDate / bcbDateToIso', () => {
@@ -59,70 +57,6 @@ describe('buildCdiIndexSeries', () => {
   });
 });
 
-describe('buildIbovespaSeries', () => {
-  const ts = (iso: string) => new Date(`${iso}T12:00:00Z`).getTime() / 1000;
-
-  it('converte epoch em data ISO e ordena por data', () => {
-    const series = buildIbovespaSeries([
-      { date: ts('2026-01-05'), close: 130000 },
-      { date: ts('2026-01-02'), close: 128000 },
-    ]);
-    expect(series).toEqual([
-      { date: '2026-01-02', value: 128000 },
-      { date: '2026-01-05', value: 130000 },
-    ]);
-  });
-
-  it('deduplica por data mantendo o último fechamento e descarta close/data inválidos', () => {
-    const series = buildIbovespaSeries([
-      { date: ts('2026-01-02'), close: 128000 },
-      { date: ts('2026-01-02'), close: 128500 },
-      { date: ts('2026-01-03'), close: 0 },
-      { date: ts('2026-01-06'), close: Number.NaN },
-      { date: Number.NaN, close: 100 },
-      null as never,
-    ]);
-    expect(series).toEqual([{ date: '2026-01-02', value: 128500 }]);
-  });
-
-  it('histórico vazio devolve []', () => {
-    expect(buildIbovespaSeries([])).toEqual([]);
-  });
-
-  // T-119: a rota ancora a janela em BRT (UTC-3); datar em UTC jogava o candle
-  // das 21h+ BRT para "amanhã", fora da janela.
-  const epoch = (utcIso: string) => new Date(utcIso).getTime() / 1000;
-
-  it('data o candle em BRT: 00:30Z é 21:30 BRT do dia anterior', () => {
-    expect(buildIbovespaSeries([{ date: epoch('2026-03-10T00:30:00Z'), close: 1 }])).toEqual([
-      { date: '2026-03-09', value: 1 },
-    ]);
-  });
-
-  it('borda 21:00 BRT (00:00Z) ainda é o dia anterior; 02:59Z também', () => {
-    const series = buildIbovespaSeries([
-      { date: epoch('2026-03-10T02:59:59Z'), close: 1 },
-      { date: epoch('2026-03-10T03:00:00Z'), close: 2 },
-    ]);
-    expect(series).toEqual([
-      { date: '2026-03-09', value: 1 },
-      { date: '2026-03-10', value: 2 },
-    ]);
-  });
-
-  it('virada de mês e de ano em BRT', () => {
-    expect(
-      buildIbovespaSeries([
-        { date: epoch('2026-04-01T01:00:00Z'), close: 1 },
-        { date: epoch('2027-01-01T02:00:00Z'), close: 2 },
-      ])
-    ).toEqual([
-      { date: '2026-03-31', value: 1 },
-      { date: '2026-12-31', value: 2 },
-    ]);
-  });
-});
-
 describe('clampSeriesToWindow', () => {
   it('mantém apenas os pontos dentro do intervalo, inclusive nas bordas', () => {
     const series = [
@@ -135,16 +69,5 @@ describe('clampSeriesToWindow', () => {
       { date: '2026-01-10', value: 3 },
     ]);
     expect(clampSeriesToWindow(series, '2026-02-01', '2026-02-10')).toEqual([]);
-  });
-});
-
-describe('brapiRangeForDays', () => {
-  it('escolhe o menor range que cobre a janela pedida', () => {
-    expect(brapiRangeForDays(30)).toBe('3mo');
-    expect(brapiRangeForDays(31)).toBe('6mo');
-    expect(brapiRangeForDays(90)).toBe('6mo');
-    expect(brapiRangeForDays(91)).toBe('2y');
-    expect(brapiRangeForDays(365)).toBe('2y');
-    expect(brapiRangeForDays(900)).toBe('5y');
   });
 });

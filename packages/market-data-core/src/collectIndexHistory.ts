@@ -65,7 +65,9 @@ export async function collectIndexHistory(params: CollectIndexHistoryParams): Pr
     const existing = await readIndexDaily({ query, symbol, from, to: today });
     // Início de hoje em Brasília, em UTC (captured_at é ISO UTC).
     const startOfTodayUtc = new Date(Date.parse(`${today}T00:00:00Z`) + BRT_OFFSET_MS);
-    const fetchedToday = existing.some((r) => Date.parse(r.capturedAt) >= startOfTodayUtc.getTime());
+    const fetchedToday = existing.some(
+      (r) => Date.parse(r.capturedAt) >= startOfTodayUtc.getTime()
+    );
     const lastIsFinal =
       lastTradeDate !== null && existing.some((r) => r.tradeDate === lastTradeDate && r.isFinal);
     if (fetchedToday || lastIsFinal) return { ...report, reason: 'up-to-date' };

@@ -1,11 +1,14 @@
 import { Router, Request, Response } from 'express';
 import {
+  addDays,
+  coversWindow,
   fetchCDIAccumulated,
   fetchCdiSeries,
-  fetchIbovespaReturn,
-  fetchIbovespaSeries,
+  ibovespaReturnFromCloses,
+  ibovespaSeriesFromCloses,
 } from '@vetor-wallet/insights-core';
-import { fetchQuotes } from '@vetor-wallet/brapi-core';
+import { fetchDailyBars, fetchQuotes } from '@vetor-wallet/brapi-core';
+import { IBOVESPA_SYMBOL, readIndexSeries } from '@vetor-wallet/market-data-core';
 import {
   buildDateWindow,
   getBRTDate,
@@ -16,7 +19,7 @@ import { db } from '@vetor-wallet/db';
 import { createSqliteQuery } from '@vetor-wallet/query';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { requireAuth } from '../auth/middleware';
-import type { BenchmarkData, BenchmarkHistoryResponse } from '@vetor-wallet/shared';
+import type { BenchmarkData, BenchmarkHistoryResponse, DailyClose } from '@vetor-wallet/shared';
 
 const router = Router();
 
@@ -30,12 +33,53 @@ const DEFAULT_HISTORY_DAYS = 90;
 const MAX_HISTORY_DAYS = 365;
 const historyDaysError = `days inválido (use um inteiro entre 1 e ${MAX_HISTORY_DAYS})`;
 
+/**
+ * O máximo que a brapi grátis entrega com `interval=1d` é `range=3mo` (~90
+ * dias). Janela que começa antes disso nunca será coberta pela brapi — `GET /`
+ * nem gasta a requisição.
+ */
+const BRAPI_MAX_DAYS = 90;
+
+const todayBrt = () => getBRTDate().toISOString().split('T')[0];
+
+/**
+ * Fechamentos do Ibovespa para `[from, to]` (T-125b1): **o banco primeiro**.
+ * `index_daily` (gravado pela coleta do `market-data-core`; a rota só LÊ, nunca
+ * grava) serve quando cobre a janela (`coversWindow`: pregão até 5 dias depois
+ * de `from` e até 5 dias antes de `to`). Senão, a brapi pela fila GLOBAL
+ * (`fetchDailyBars`, `range=3mo`, prioridade `history` — cotação passa na
+ * frente). `fetchFallback: false` pula a brapi. Brapi fora → `null`.
+ */
+async function loadIbovespaCloses(
+  from: string,
+  to: string,
+  fetchFallback: boolean
+): Promise<DailyClose[] | null> {
+  const stored = await readIndexSeries({ query, symbol: IBOVESPA_SYMBOL, from, to });
+  const dates = stored.map((p) => p.date);
+  if (coversWindow(dates, from, to)) return stored;
+  if (!fetchFallback) return null;
+  try {
+    const history = await fetchDailyBars(IBOVESPA_SYMBOL, { range: '3mo', priority: 'history' });
+    return history.points;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Acumulado do período da carteira: da 1ª operação (`earliestDate`) até hoje
+ * em BRT (T-125b1 — antes era UTC, e depois das 21h BRT "hoje" já era amanhã;
+ * agora é a mesma âncora do `/history`). Ibovespa: banco se cobrir o início,
+ * senão a brapi (3 meses no máximo). Período maior do que o que se consegue
+ * cobrir → `ibovespa: null` — honesto, em vez de o retorno de outro período.
+ */
 router.get(
   '/',
   requireAuth,
   asyncHandler(async (_req: Request, res: Response) => {
     const userId = res.locals.userId as number;
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayBrt();
     const { pct: portfolioPct, earliestDate } = await getPortfolioReturnAndEarliestDate({
       query,
       userId,
@@ -53,16 +97,17 @@ router.get(
       return;
     }
 
-    const [cdi, ibovespa] = await Promise.all([
+    const brapiCanCover = earliestDate >= addDays(today, -BRAPI_MAX_DAYS);
+    const [cdi, ibovespaCloses] = await Promise.all([
       fetchCDIAccumulated(earliestDate, today),
-      fetchIbovespaReturn(earliestDate),
+      loadIbovespaCloses(earliestDate, today, brapiCanCover),
     ]);
 
     const result: BenchmarkData = {
       period: { from: earliestDate, to: today },
       portfolio: portfolioPct,
       cdi,
-      ibovespa,
+      ibovespa: ibovespaReturnFromCloses(ibovespaCloses, earliestDate, today),
     };
 
     res.json(result);
@@ -76,6 +121,10 @@ router.get(
  * benchmark cobrindo a MESMA janela `?days=` do `/api/portfolio/history`,
  * ancorada na mesma data BRT de "hoje" — é o que permite comparar ponto a
  * ponto no mesmo desenho.
+ *
+ * Ibovespa (T-125b1): `index_daily` quando cobre a janela; senão a brapi pela
+ * fila (3 meses no máximo) e serve o que vier — numa janela maior a linha
+ * começa depois, e o cliente já trata início sem dado.
  *
  * A normalização base-100 / conversão para reais é do CLIENTE: só ele sabe a
  * janela exibida e o valor da carteira no primeiro dia comparável.
@@ -93,17 +142,21 @@ router.get(
       return;
     }
 
-    const to = getBRTDate().toISOString().split('T')[0];
+    const to = todayBrt();
     const from = buildDateWindow(to, days)[0];
 
-    // Uma fonte indisponível não impede a outra de aparecer — cada `fetch*`
-    // já devolve `null` em falha (mesma política de `quotesUnavailable`).
-    const [cdi, ibovespa] = await Promise.all([
+    // Uma fonte indisponível não impede a outra de aparecer — cada uma vira
+    // `null` em falha (mesma política de `quotesUnavailable`).
+    const [cdi, ibovespaCloses] = await Promise.all([
       fetchCdiSeries(from, to),
-      fetchIbovespaSeries(from, to, days),
+      loadIbovespaCloses(from, to, true),
     ]);
 
-    const result: BenchmarkHistoryResponse = { period: { from, to }, cdi, ibovespa };
+    const result: BenchmarkHistoryResponse = {
+      period: { from, to },
+      cdi,
+      ibovespa: ibovespaSeriesFromCloses(ibovespaCloses, from, to),
+    };
     res.json(result);
   })
 );
