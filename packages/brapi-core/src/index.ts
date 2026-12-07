@@ -7,4 +7,8 @@ export { fetchMarketClock, MARKET_CLOCK_TICKER } from './fetchMarketClock';
 export { getMarketUniverse, _resetMarketCache, MARKET_CACHE_TTL_MS } from './getMarketUniverse';
 export type { MarketUniverse } from './getMarketUniverse';
 export { fetchDailyHistory, _resetHistoryCache, HISTORY_CACHE_TTL_MS } from './fetchDailyHistory';
+export { fetchDailyBars, _resetDailyBarsInFlight } from './fetchDailyBars';
+export type { FetchDailyBarsOptions } from './fetchDailyBars';
+export type { TickerDailyBars } from './requestDailyHistory';
+export type { BrapiPriority } from './brapiQueue';
 export { BrapiStatusError } from './BrapiStatusError';

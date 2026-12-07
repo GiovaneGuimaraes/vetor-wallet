@@ -216,6 +216,14 @@ export interface DailyClose {
   close: number;
 }
 
+/** Fechamento diário com volume (quantidade, não R$) — o que a coleta grava (T-125b1). */
+export interface DailyBar extends DailyClose {
+  volume: number | null;
+}
+
+/** `range` aceito pelo plano grátis da brapi com `interval=1d`. */
+export type DailyHistoryRange = '1mo' | '3mo';
+
 /**
  * Histórico diário de um ticker para os gráficos de `/investimentos/acoes`
  * (`GET /api/market/history/:ticker`). Plano grátis da brapi: só `interval=1d`
