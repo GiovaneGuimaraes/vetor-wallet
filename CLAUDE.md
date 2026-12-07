@@ -123,7 +123,8 @@ packages/
 │                     # GLOBAIS, sem user_id, sem rota que exporte a base.
 │                     # Dia = relógio da brapi (PETR4 sem token); definitivo
 │                     # nunca reescrito. Formato-alvo, `query` + brapi
-│                     # injetados (T-125a, onda 1 de 3)
+│                     # injetados (T-125a, onda 1 de 3). Ibovespa em
+│                     # index_daily = calendário de pregões (T-125b1)
 ├── rest-api/ # Node + Express (CJS) — API REST; SÓ Express desde a T-099c
 │   └── src/  # (chamava-se `server` até a T-100)
 │       └── api/   # index.ts (entry), auth/{router,middleware}.ts, routes/,
@@ -201,7 +202,7 @@ O SQLite (`packages/rest-api/data/wallet.db`) é criado no primeiro boot.
 | import | POST /api/import | CSV de corretora; rejeição por linha |
 | import (OFX) | POST /api/import/ofx | extrato bancário OFX 1.x SGML / 2.x XML no corpo cru (`express.raw`, 1 MB); crédito → `income_entries`, débito → `expense_entries`; `external_id = ofx:<FITID>`; sempre 200 com relatório por transação (`imported`/`duplicated`/`rejected`), 400 só para o documento (T-085) |
 | alerts | GET, POST, DELETE /api/alerts[/:id] | backend ativo, sem UI (T-026) |
-| benchmarks | GET /api/benchmarks, GET /api/benchmarks/history?days= | CDI/Ibovespa: acumulado do período (número) e série diária p/ o gráfico (T-068) |
+| benchmarks | GET /api/benchmarks, GET /api/benchmarks/history?days= | CDI/Ibovespa: acumulado do período (número) e série diária p/ o gráfico (T-068). **Ibovespa (T-125b1)**: lido de `index_daily` quando o banco cobre a janela (pregão até 5 dias de cada borda); senão brapi `range=3mo` pela fila global (prioridade `history`) — a rota só LÊ, quem grava é o `market:collect`. `/` devolve `ibovespa: null` quando nem banco nem brapi (3 meses) cobrem o início da carteira (honesto, em vez do retorno de outro período); fonte fora → `null`. `today` em BRT nas duas |
 | tickers | GET /api/tickers | busca na brapi |
 | market | GET /api/market/today, GET /market/history/:ticker | "Mercado hoje": top 5 altas, baixas e mais negociadas da B3 (brapi `/quote/list`, grátis, cache 15 min, com atraso) + `asOf`/`minTradedValue`. Piso de liquidez: R$ 5 mi/dia, cotação ≥ R$ 1 e valor de mercado conhecido (`rankMarketMovers`, portfolio-core). Dado global (sem `user_id`); brapi fora sem cache → 502. **`/history/:ticker`**: fechamentos diários de 3 meses (máximo do grátis; `^BVSP` aceito) para os minigráficos e o gráfico expandido 5D/1M/3M; cache de 12 h por ticker no `brapi-core`, pela fila global de cotações; `Cache-Control: private, max-age=3600`; 400 ticker malformado, 404 sem histórico, 502 brapi fora |
 | income | CRUD /api/income[/:id] | fontes fixas mensais, sem data |
