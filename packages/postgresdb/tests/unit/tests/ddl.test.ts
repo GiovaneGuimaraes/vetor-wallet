@@ -69,6 +69,8 @@ describe('DDL gerado', () => {
       market_tickers: 'PRIMARY KEY ("ticker")',
       index_daily: 'PRIMARY KEY ("symbol","trade_date")',
       job_locks: 'PRIMARY KEY ("name")',
+      brapi_usage: 'PRIMARY KEY ("usage_date","kind")',
+      market_backfill_attempts: 'PRIMARY KEY ("ticker")',
     };
     for (const model of Object.values(models)) {
       const sql = ddl(model);
@@ -106,12 +108,14 @@ describe('DDL gerado', () => {
       expect(sql).not.toContain('tradeDate');
     });
 
-    it('nenhuma das 4 tabelas tem user_id (catálogo global)', () => {
+    it('nenhuma das 6 tabelas tem user_id (catálogo global)', () => {
       for (const model of [
         models.MarketDaily,
         models.MarketTicker,
         models.IndexDaily,
         models.JobLock,
+        models.BrapiUsage,
+        models.MarketBackfillAttempt,
       ]) {
         expect(ddl(model)).not.toContain('"user_id"');
         expect(ddl(model)).not.toContain('"created_at"');
@@ -122,6 +126,18 @@ describe('DDL gerado', () => {
       const sql = ddl(models.JobLock);
       expect(sql).toContain('"holder" TEXT NOT NULL');
       expect(sql).toContain('"expires_at" TIMESTAMP WITH TIME ZONE NOT NULL');
+    });
+
+    it('brapi_usage e market_backfill_attempts (T-125b2): DATE, ENUM e contadores INTEGER', () => {
+      const usage = ddl(models.BrapiUsage);
+      expect(usage).toContain('"usage_date" DATE NOT NULL');
+      expect(usage).toContain('enum_brapi_usage_kind');
+      expect(usage).toContain('"requests" INTEGER NOT NULL');
+      const attempts = ddl(models.MarketBackfillAttempt);
+      expect(attempts).toContain('"last_attempt_date" DATE NOT NULL');
+      expect(attempts).toContain('enum_market_backfill_attempts_last_status');
+      expect(attempts).toContain('"consecutive_failures" INTEGER NOT NULL');
+      expect(attempts).toMatch(/"checked_through" DATE(,| |\))/);
     });
   });
 

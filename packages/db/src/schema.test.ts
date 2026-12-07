@@ -552,8 +552,15 @@ describe('initDb — dados de mercado (T-125a)', () => {
       notnull: Number(r.notnull),
     }));
 
-  it('cria as 4 tabelas, nenhuma com user_id', async () => {
-    for (const table of ['market_daily', 'market_tickers', 'index_daily', 'job_locks']) {
+  it('cria as 6 tabelas, nenhuma com user_id', async () => {
+    for (const table of [
+      'market_daily',
+      'market_tickers',
+      'index_daily',
+      'job_locks',
+      'brapi_usage',
+      'market_backfill_attempts',
+    ]) {
       const cols = await columns(table);
       expect(cols.length).toBeGreaterThan(0);
       expect(cols.map((c) => c.name)).not.toContain('user_id');
@@ -605,6 +612,24 @@ describe('initDb — dados de mercado (T-125a)', () => {
       { name: 'name', pk: 1, notnull: 0 },
       { name: 'holder', pk: 0, notnull: 1 },
       { name: 'expires_at', pk: 0, notnull: 1 },
+    ]);
+  });
+
+  it('brapi_usage (T-125b2): PK (usage_date, kind) e kind com CHECK', async () => {
+    const cols = await columns('brapi_usage');
+    expect(cols.filter((c) => c.pk > 0).map((c) => c.name)).toEqual(['usage_date', 'kind']);
+    await expect(
+      db.execute(`INSERT INTO brapi_usage (usage_date, kind, requests) VALUES ('2026-12-01','x',1)`)
+    ).rejects.toThrow(/CHECK/);
+  });
+
+  it('market_backfill_attempts (T-125b2): ticker é a PK; checked_through opcional', async () => {
+    expect(await columns('market_backfill_attempts')).toEqual([
+      { name: 'ticker', pk: 1, notnull: 0 },
+      { name: 'last_attempt_date', pk: 0, notnull: 1 },
+      { name: 'last_status', pk: 0, notnull: 1 },
+      { name: 'consecutive_failures', pk: 0, notnull: 1 },
+      { name: 'checked_through', pk: 0, notnull: 0 },
     ]);
   });
 });

@@ -44,13 +44,13 @@ requisição. 3 = leitura nos gráficos e no `/api/market`. 2b e 3 não estão a
   dia inteiro** — aceito: a véspera já estará gravada ou o backfill (2b) a
   preenche com dado de histórico.
 - **Definitivo × provisório** (`is_final`): definitivo quando `tradeDate <
-  hojeBRT`, ou `tradeDate == hojeBRT` e hora BRT ≥ 18:15
+hojeBRT`, ou `tradeDate == hojeBRT` e hora BRT ≥ 18:15
   (`FINAL_CUTOFF_MINUTES_BRT`, o mesmo corte do `catchUpIfNeeded`).
 - **Regra de escrita por (trade_date, ticker)**, no SQL e portátil (SQLite ≥ 3.24
   e Postgres): não existe → insere; existe provisória de `source='list'` →
   atualiza (o preço intradiário evolui e pode virar final); existe definitiva
   ou `source='history'` → **nunca** sobrescreve. É o `WHERE market_daily.is_final
-  = 0 AND market_daily.source = 'list'` do `ON CONFLICT DO UPDATE`
+= 0 AND market_daily.source = 'list'` do `ON CONFLICT DO UPDATE`
   (`upsertMarketDaily`). Provado contra o SQLite real em
   `tests/unit/tests/sqliteIntegration.test.ts`.
 - **Contabilidade por pré-leitura**: `readExistingDaily` lê o dia antes de
@@ -103,7 +103,7 @@ requisição. 3 = leitura nos gráficos e no `/api/market`. 2b e 3 não estão a
   no SQLite real). Ponto no futuro, data repetida e fechamento não positivo são
   descartados.
 - **Falha do índice não invalida a coleta de hoje**: vira `index.status =
-  'failed'` (e log em `console.error`), o `status` de topo segue o de hoje.
+'failed'` (e log em `console.error`), o `status` de topo segue o de hoje.
   Lock ocupado ou erro antes do índice → `index: skipped/not-run`.
 - **Relatório**: `index` (contagens próprias) e `requestsWithToken` (o que gastou
   cota: hoje só o índice, 0 ou 1; a 2b soma o backfill).
@@ -117,7 +117,7 @@ requisição. 3 = leitura nos gráficos e no `/api/market`. 2b e 3 não estão a
 - **Em memória**: chamada concorrente no mesmo processo recebe a MESMA Promise.
 - **No banco** (`job_locks`, linha `market-data`): lease de 15 min
   (`JOB_LOCK_LEASE_MS`) adquirido por `INSERT ... ON CONFLICT(name) DO UPDATE
-  ... WHERE job_locks.expires_at < $now` + `rowCount`. Ocupado →
+... WHERE job_locks.expires_at < $now` + `rowCount`. Ocupado →
   `skipped/locked`. Lease vencido = dono morto, o próximo toma. Liberado no
   `finally` (inclusive com erro), e só pelo próprio `holder` (`pid-uuid`).
   Datas do lock em ISO 8601 UTC (`toISOString`): mesmo formato sempre, então a
@@ -174,7 +174,7 @@ tests/unit/tests/         # Jest, 1 teste por arquivo de src + sqliteIntegration
 - **`query: Query` injetado** (`@vetor-wallet/query`); nunca o singleton `db`.
   `@vetor-wallet/db` é só **devDependency** do teste de integração.
 - **As buscas na brapi são injetadas** (`deps: { fetchMarketClock,
-  fetchMarketListAll, fetchIndexHistory? }`): o client mora no `brapi-core` (Integração, não toca
+fetchMarketListAll, fetchIndexHistory? }`): o client mora no `brapi-core` (Integração, não toca
   banco) e quem compõe os defaults é o chamador (CLI hoje). Este core não
   importa outro core (regra 6 de `docs/PACKAGES.md`); `toBrtParts` duplica de
   propósito a conta do `getBRTDate` do `portfolio-core`.

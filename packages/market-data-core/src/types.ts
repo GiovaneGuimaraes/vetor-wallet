@@ -16,6 +16,72 @@ export interface MarketDataDeps {
    * (`skipped/no-token`), sem erro (T-125b1).
    */
   fetchIndexHistory?: (symbol: string) => Promise<DailyBar[]>;
+  /**
+   * Histórico diário de UM ticker para o backfill (T-125b2) — 1 requisição COM
+   * token (`fetchDailyBars(t, { range: '1mo', priority: 'backfill' })`).
+   * `null` = a brapi não tem o ticker (404): conta como "sem histórico". Outro
+   * erro deve LANÇAR (falha transitória). Ausente (sem token) → backfill
+   * `skipped/no-token`.
+   */
+  fetchTickerHistory?: (ticker: string) => Promise<DailyBar[] | null>;
+}
+
+/** Orçamento de cota do backfill (T-125b2); o chamador lê do env. */
+export interface MarketBackfillBudget {
+  /** Requisições do UNIVERSO por execução. */
+  runBudget: number;
+  /** Requisições do UNIVERSO por dia BRT. */
+  dailyBudget: number;
+  /** Teto de TODAS as requisições com token do job no mês BRT (índice + prioritários + universo). */
+  monthlyCap: number;
+}
+
+/** Linha de `market_backfill_attempts` (T-125b2). */
+export interface BackfillAttempt {
+  /** `YYYY-MM-DD` BRT da última tentativa. */
+  lastAttemptDate: string;
+  /** `ok` = veio histórico na janela; `empty` = 404/vazio; `error` = falha transitória. */
+  lastStatus: 'ok' | 'empty' | 'error';
+  /**
+   * Última data da janela que um `ok` conferiu (o último candle recebido):
+   * pregão até aqui sem linha = o ticker não negociou naquele dia, não é lacuna.
+   */
+  checkedThrough: string | null;
+}
+
+/**
+ * Desfecho do backfill dos últimos 15 dias (T-125b2):
+ * - `collected`: rodou (pode ter feito 0 requisições);
+ * - `skipped`: `no-token`, `no-calendar` (sem pregões do Ibovespa em
+ *   `index_daily` na janela), `disabled` (`--no-backfill`) ou `not-run` (lock
+ *   ocupado / erro antes);
+ * - `failed`: `error` (banco). Falha de UM ticker não derruba o backfill.
+ */
+export interface BackfillReport {
+  status: 'collected' | 'skipped' | 'failed';
+  reason: 'no-token' | 'no-calendar' | 'disabled' | 'not-run' | 'error' | null;
+  error: string | null;
+  /** Janela `[from, to]` e quantos pregões DEFINITIVOS dela entram na conta. */
+  from: string | null;
+  to: string | null;
+  tradeDates: number;
+  /** Requisições com token feitas, por tipo. */
+  requests: { priority: number; universe: number };
+  /** Linhas de `market_daily` gravadas com `source='history'`. */
+  inserted: number;
+  updated: number;
+  /** Tickers que receberam ao menos 1 linha. */
+  tickersFilled: number;
+  /** Tickers que voltaram sem histórico (404/vazio) ou com erro nesta execução. */
+  empty: number;
+  errors: number;
+  /** Com lacuna mas sem orçamento: ficam para a próxima execução. */
+  pendingPriority: number;
+  pendingUniverse: number;
+  /** Com lacuna mas em espera (já tentado hoje, ou `empty` há menos de 7 dias). */
+  coolingDown: number;
+  /** Orçamento restante depois desta execução. */
+  remaining: { run: number; daily: number; monthly: number };
 }
 
 /** Origem da linha: `list` = `/quote/list` do dia; `history` = histórico da brapi. */
@@ -64,7 +130,7 @@ export interface IndexDailyRow {
 export interface IndexReport {
   symbol: string;
   status: 'collected' | 'skipped' | 'failed';
-  reason: 'no-token' | 'up-to-date' | 'not-run' | 'error' | null;
+  reason: 'no-token' | 'up-to-date' | 'budget' | 'not-run' | 'error' | null;
   error: string | null;
   /** Requisições à brapi COM token feitas para o índice (0 ou 1). */
   requestsWithToken: number;
@@ -108,7 +174,9 @@ export interface MarketDataReport {
   tickersUpserted: number;
   /** Coleta do Ibovespa em `index_daily` (T-125b1). */
   index: IndexReport;
-  /** Total de requisições COM token (as que gastam cota) nesta execução. */
+  /** Backfill dos últimos 15 dias (T-125b2). */
+  backfill: BackfillReport;
+  /** Total de requisições COM token (as que gastam cota): índice + backfill. */
   requestsWithToken: number;
   durationMs: number;
 }

@@ -652,6 +652,29 @@ export async function initDb() {
       expires_at TEXT NOT NULL
     )
   `);
+  // T-125b2 — backfill de 15 dias com orçamento de cota (dono: `market-data-core`).
+  // Globais, sem `user_id`. `brapi_usage`: requisições COM token do job por dia
+  // BRT e tipo (o teto mensal e o orçamento diário leem daqui).
+  // `market_backfill_attempts`: última tentativa por ticker — não repete no
+  // mesmo dia, e ticker sem histórico espera 7 dias; `checked_through` é o
+  // último candle que um `ok` conferiu (pregão até ali sem candle não é lacuna).
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS brapi_usage (
+      usage_date TEXT    NOT NULL,
+      kind       TEXT    NOT NULL CHECK(kind IN ('index','priority','universe')),
+      requests   INTEGER NOT NULL,
+      PRIMARY KEY (usage_date, kind)
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS market_backfill_attempts (
+      ticker               TEXT    PRIMARY KEY,
+      last_attempt_date    TEXT    NOT NULL,
+      last_status          TEXT    NOT NULL CHECK(last_status IN ('ok','empty','error')),
+      consecutive_failures INTEGER NOT NULL,
+      checked_through      TEXT
+    )
+  `);
 
   // Sessões do express-session (T-034): persistidas no mesmo banco em vez do
   // MemoryStore, para sobreviver a restart do server. Ver SqliteSessionStore

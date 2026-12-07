@@ -16,8 +16,9 @@ const COLUMNS =
  * A regra de escrita está no SQL, portátil entre SQLite ≥ 3.24 e Postgres:
  * linha nova entra; linha existente só é atualizada se for PROVISÓRIA e de
  * `source='list'` (`WHERE market_daily.is_final = 0 AND market_daily.source =
- * 'list'`). Definitivo e `history` nunca são sobrescritos, nem por corrida. A
- * `source` da linha existente não muda no update.
+ * 'list'`). Definitivo e `history` nunca são sobrescritos, nem por corrida. O
+ * update grava a `source` nova: a linha provisória de `list` que ficou para
+ * trás vira `history` quando o backfill a fecha (T-125b2).
  *
  * Quem chama garante ticker único dentro do lote — o Postgres recusa um
  * `ON CONFLICT DO UPDATE` que toque a mesma linha duas vezes no statement.
@@ -50,7 +51,8 @@ export async function upsertMarketDaily(params: UpsertMarketDailyParams): Promis
         'ON CONFLICT (trade_date, ticker) DO UPDATE SET close = excluded.close, ' +
         'change_pct = excluded.change_pct, volume = excluded.volume, ' +
         'market_cap = excluded.market_cap, asset_type = excluded.asset_type, ' +
-        'is_final = excluded.is_final, captured_at = excluded.captured_at ' +
+        'source = excluded.source, is_final = excluded.is_final, ' +
+        'captured_at = excluded.captured_at ' +
         "WHERE market_daily.is_final = 0 AND market_daily.source = 'list'",
       values,
     });

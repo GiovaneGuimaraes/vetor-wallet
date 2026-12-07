@@ -24,3 +24,5 @@ export { MarketDaily } from './MarketDaily';
 export { MarketTicker } from './MarketTicker';
 export { IndexDaily } from './IndexDaily';
 export { JobLock } from './JobLock';
+export { BrapiUsage } from './BrapiUsage';
+export { MarketBackfillAttempt } from './MarketBackfillAttempt';
