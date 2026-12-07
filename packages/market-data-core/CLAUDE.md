@@ -15,9 +15,10 @@ em que o app é usado, para gráficos longos e um "Mercado hoje" resiliente.
 
 **Ondas:** 1 (T-125a) = tabelas + core + coleta de HOJE + CLI. 2 foi dividida:
 **2a/b1 (T-125b1)** = Ibovespa em `index_daily` (o calendário de pregões), leitura
-pela rota `/api/benchmarks` e o `clock-lagging`; **2b** = backfill de 15 dias dos
-tickers por `/quote/{t}?range=` com orçamento de cota e disparo no boot/1ª
-requisição. 3 = leitura nos gráficos e no `/api/market`. 2b e 3 não estão aqui.
+pela rota `/api/benchmarks` e o `clock-lagging`; **2b (T-125b2)** = backfill de 15
+dias dos tickers por `/quote/{t}?range=1mo` com orçamento de cota e disparo no
+boot/1ª requisição de cada fase (na API). 3 = leitura nos gráficos e no
+`/api/market` — não está aqui.
 
 ## Regras de domínio (não reabrir sem o humano/orquestrador)
 
@@ -110,6 +111,73 @@ hojeBRT`, ou `tradeDate == hojeBRT` e hora BRT ≥ 18:15
 - `trade_date` lido do Postgres (`DATE`) vem como `Date`: `toIsoDate` normaliza
   com getters locais.
 
+### Índice por fase (T-125b2)
+
+A regra "1 busca por dia" virou **1 busca por FASE** do dia BRT (`brtPhase`:
+antes/depois de 18:15). O ponto provisório de hoje gravado de manhã é rebuscado
+depois do fechamento e vira definitivo no mesmo dia — antes ficava com o preço da
+1ª coleta até o dia seguinte (achado do revisor da #290). Máximo ≈2 requisições
+por dia. O índice também respeita o teto mensal (`skipped/budget`).
+
+## Backfill dos últimos 15 dias (T-125b2)
+
+`backfillMarketData`, no mesmo lock, depois de hoje e do índice:
+
+- **Janela e calendário**: pregões do Ibovespa (`index_daily`) em `[hoje − 15,
+  hoje]`, só os já DEFINITIVOS (`isFinalTradeDate`): o backfill nunca grava preço
+  intradiário. Sem calendário (sem token, índice nunca coletado) →
+  `skipped/no-calendar`.
+- **Lacuna**: pregão da janela sem linha em `market_daily`, ou com linha
+  provisória que ficou para trás (ex. dia de `clock-lagging`), e POSTERIOR ao
+  `checked_through` do ticker (último candle que uma busca `ok` trouxe). Pregão
+  até o `checked_through` sem candle = o ticker não negociou: não é lacuna — sem
+  isso um ticker ilíquido seria rebuscado todo dia.
+- **Prioritários** = tickers em carteira (`priorityTickers`, calculado pelo
+  CHAMADOR com `resolveActiveTickers` — este core não importa o `portfolio-core`).
+  Todo prioritário com lacuna é buscado; só o teto mensal os segura.
+- **Universo** = `market_tickers` com lacuna, ordenado por liquidez (`close ×
+  volume` da linha mais recente DENTRO da janela; sem linha = 0; empate por
+  ticker). Sem prioridade para ação sobre fundo/BDR — a liquidez já ordena.
+  Buscados até `min(orçamento da execução, sobra do diário, sobra do mensal)`; o
+  resto fica `pendingUniverse`.
+- **Gravação** (`historyBarsToRows`): `source='history'`, `is_final=1`, só datas
+  da janela (o `1mo` traz ~30 dias; o resto é descartado — o pedido é 15 dias).
+  `change_pct` = variação sobre o candle ANTERIOR da própria resposta (inclusive
+  de antes da janela; para ilíquido é "desde o último negócio"); sem anterior →
+  NULL. `market_cap` NULL; `asset_type` do `market_tickers`. A regra do
+  `upsertMarketDaily` não mudou — insere, atualiza só provisório de `list`, nunca
+  definitivo; o update agora também grava a `source` (o provisório velho vira
+  `history`).
+- **Tentativas** (`market_backfill_attempts`): ticker já tentado hoje (BRT) não é
+  buscado de novo, qualquer desfecho — as várias coletas do dia não repetem cota.
+  `empty` (404 → `null` da dep, ou nada na janela) espera **7 dias**
+  (`BACKFILL_EMPTY_RETRY_DAYS`); `error` (rede/5xx: a dep LANÇA) tenta de novo no
+  dia seguinte. `consecutive_failures` soma em `empty`/`error` e zera em `ok`.
+- **Orçamento** (`MarketBackfillBudget`; o chamador lê o env com
+  `backfillBudgetFromEnv(process.env)` — inválido/negativo cai no default):
+
+  | env | default | vale para |
+  |---|---|---|
+  | `MARKET_BACKFILL_RUN_BUDGET` | 40 | universo, por execução |
+  | `MARKET_BACKFILL_DAILY_BUDGET` | 100 | universo, por dia BRT |
+  | `MARKET_BACKFILL_MONTHLY_CAP` | 3000 | TUDO com token do job no mês BRT (índice + prioritários + universo) — 20% dos 15.000 do plano grátis |
+
+  Contador persistido em `brapi_usage(usage_date, kind)`, +1 por requisição FEITA
+  (inclusive a que falhou — conservador: a brapi só cobra 200).
+- **Pior caso mensal**: 31 dias × (2 índice + N prioritários + 100 universo) =
+  31 × (102 + N). Com N = 10 tickers em carteira: 3.472 — **acima** do teto, então
+  o teto corta: a partir de ~3.000 no mês o universo e os prioritários param
+  (`pendingPriority`/`pendingUniverse`) e o índice sai `skipped/budget`. O job nunca
+  passa de 3.000 (20% da cota); os outros 80% ficam para cotações e gráficos. Os
+  prioritários na prática gastam bem menos que N/dia: ticker já completo não é
+  buscado, e ticker tentado hoje não repete.
+- **Relatório** (`backfill`): requisições por tipo, linhas inseridas/atualizadas,
+  tickers preenchidos, `empty`/`errors`, pendentes (prioritários e universo),
+  `coolingDown` e orçamento restante; `requestsWithToken` do topo soma índice +
+  backfill. Uma linha de log `[market-data] ...`, sem token.
+- **Falha**: de UM ticker → tentativa `error` e o laço segue; de banco →
+  `failed/error` (não invalida hoje nem o índice); nunca lança.
+
 ## Lock e concorrência
 
 `ensureMarketData` nunca roda duas coletas ao mesmo tempo:
@@ -142,6 +210,10 @@ market_tickers(ticker PK, name, sector, subsector, asset_type, sub_type, updated
 index_daily(symbol, trade_date, close, source, is_final, captured_at,
   PRIMARY KEY (symbol, trade_date))           -- escrita/leitura desde a T-125b1
 job_locks(name PK, holder, expires_at)
+brapi_usage(usage_date, kind CHECK IN ('index','priority','universe'), requests,
+  PRIMARY KEY (usage_date, kind))             -- T-125b2
+market_backfill_attempts(ticker PK, last_attempt_date, last_status CHECK IN
+  ('ok','empty','error'), consecutive_failures, checked_through)   -- T-125b2
 ```
 
 `change_pct` é a variação do dia em % (o `change` da brapi); `volume` é em
@@ -163,6 +235,11 @@ src/
 ├── collectIndexHistory.ts # Ibovespa: decide pular → busca 1mo → upsert (T-125b1)
 ├── upsertIndexDaily.ts   # lotes; nunca sobrescreve definitivo
 ├── readIndexDaily.ts / readIndexSeries.ts / listIndexTradeDates.ts  # leitura e calendário
+├── backfillMarketData.ts # backfill de 15 dias com orçamento (T-125b2)
+├── historyBarsToRows.ts / canAttemptBackfill.ts / backfillBudgetFromEnv.ts / brtPhase.ts / addDays.ts  # PUROS
+├── readDailyWindow.ts / readMarketTickerTypes.ts / readBackfillAttempts.ts / recordBackfillAttempt.ts
+├── readBrapiUsage.ts / addBrapiUsage.ts  # contador de cota em brapi_usage
+├── readLastTradeDate.ts  # MAX(trade_date) — o fim da cobertura do /api/benchmarks
 ├── isFinalTradeDate.ts / isClockLagging.ts / toBrtParts.ts / toIsoDate.ts  # PUROS
 ├── chunk.ts / emptyReport.ts / errorMessage.ts / types.ts
 └── index.ts
@@ -174,12 +251,14 @@ tests/unit/tests/         # Jest, 1 teste por arquivo de src + sqliteIntegration
 - **`query: Query` injetado** (`@vetor-wallet/query`); nunca o singleton `db`.
   `@vetor-wallet/db` é só **devDependency** do teste de integração.
 - **As buscas na brapi são injetadas** (`deps: { fetchMarketClock,
-fetchMarketListAll, fetchIndexHistory? }`): o client mora no `brapi-core` (Integração, não toca
-  banco) e quem compõe os defaults é o chamador (CLI hoje). Este core não
+fetchMarketListAll, fetchIndexHistory?, fetchTickerHistory? }`): o client mora no `brapi-core` (Integração, não toca
+  banco) e quem compõe os defaults é o chamador (CLI e `rest-api/src/api/marketData.ts`). Este core não
   importa outro core (regra 6 de `docs/PACKAGES.md`); `toBrtParts` duplica de
   propósito a conta do `getBRTDate` do `portfolio-core`.
 
 ```bash
 pnpm --filter @vetor-wallet/market-data-core test     # Jest, cobertura 100%
-pnpm --filter vetor-wallet-cli market:collect         # coleta no DATABASE_URL (índice só com BRAPI_TOKEN)
+pnpm --filter vetor-wallet-cli market:collect         # coleta no DATABASE_URL (índice e backfill só com BRAPI_TOKEN)
+pnpm --filter vetor-wallet-cli market:collect --no-backfill   # só hoje + índice
+pnpm --filter vetor-wallet-cli market:collect --budget=10     # orçamento do universo nesta execução
 ```

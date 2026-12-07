@@ -124,7 +124,9 @@ packages/
 │                     # Dia = relógio da brapi (PETR4 sem token); definitivo
 │                     # nunca reescrito. Formato-alvo, `query` + brapi
 │                     # injetados (T-125a, onda 1 de 3). Ibovespa em
-│                     # index_daily = calendário de pregões (T-125b1)
+│                     # index_daily = calendário de pregões (T-125b1). Backfill
+│                     # de 15 dias com orçamento de cota (brapi_usage) e
+│                     # disparo sem cron pela API (T-125b2)
 ├── rest-api/ # Node + Express (CJS) — API REST; SÓ Express desde a T-099c
 │   └── src/  # (chamava-se `server` até a T-100)
 │       └── api/   # index.ts (entry), auth/{router,middleware}.ts, routes/,
@@ -175,7 +177,7 @@ pnpm --filter @vetor-wallet/cognito-core test --coverage  # 100% é a meta do fo
 pnpm --filter vetor-wallet-web test       # Vitest (web, funções puras)
 pnpm --filter vetor-wallet-cli pluggy:link [itemId] [--email=] [--remove]
 pnpm --filter vetor-wallet-cli pluggy:sync [YYYY-MM-DD] [--dry-run] [--email=]
-pnpm --filter vetor-wallet-cli market:collect   # dados de mercado do dia no DATABASE_URL (sem token)
+pnpm --filter vetor-wallet-cli market:collect [--no-backfill] [--budget=N]  # dados de mercado no DATABASE_URL (índice e backfill de 15 dias só com BRAPI_TOKEN)
 ```
 
 ## Ambiente
@@ -184,9 +186,9 @@ pnpm --filter vetor-wallet-cli market:collect   # dados de mercado do dia no DAT
 
 | Pacote | Principais variáveis |
 |---|---|
-| rest-api | `PORT` (3001), `SESSION_SECRET`*, `ALLOWED_ORIGIN`*, `NODE_ENV`*, `BRAPI_TOKEN`, `DATABASE_URL` (default `process.cwd()/data/wallet.db`), `ABACATEPAY_API_KEY`, `ABACATEPAY_API_URL` (default `https://api.abacatepay.com/v2`), `ABACATEPAY_WEBHOOK_SECRET`, `BILLING_ENABLED` (default false; obrigatória true em prod com billing); **Pluggy (T-089b)**: `/api/pluggy/*` sempre liberado desde 2026-11-08 (não há deploy de produção para proteger; contrato pago com a Pluggy segue pendente em `TODO-HUMANO.md` e bloqueia abrir isto para usuários reais em produção), `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_API_URL`; **Cognito (T-106)**: `COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (as três obrigatórias — faltando qualquer uma, `/api/auth/*` responde **503**, fail closed), `COGNITO_CLIENT_SECRET` (opcional: presente = toda chamada leva `SECRET_HASH`) — * obrigatórias em prod |
+| rest-api | `PORT` (3001), `SESSION_SECRET`*, `ALLOWED_ORIGIN`*, `NODE_ENV`*, `BRAPI_TOKEN`, `DATABASE_URL` (default `process.cwd()/data/wallet.db`), `ABACATEPAY_API_KEY`, `ABACATEPAY_API_URL` (default `https://api.abacatepay.com/v2`), `ABACATEPAY_WEBHOOK_SECRET`, `BILLING_ENABLED` (default false; obrigatória true em prod com billing); **Pluggy (T-089b)**: `/api/pluggy/*` sempre liberado desde 2026-11-08 (não há deploy de produção para proteger; contrato pago com a Pluggy segue pendente em `TODO-HUMANO.md` e bloqueia abrir isto para usuários reais em produção), `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_API_URL`; **Cognito (T-106)**: `COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (as três obrigatórias — faltando qualquer uma, `/api/auth/*` responde **503**, fail closed), `COGNITO_CLIENT_SECRET` (opcional: presente = toda chamada leva `SECRET_HASH`); **dados de mercado (T-125b2)**: `MARKET_BACKFILL_RUN_BUDGET` (40), `MARKET_BACKFILL_DAILY_BUDGET` (100), `MARKET_BACKFILL_MONTHLY_CAP` (3000) — orçamento de cota da coleta que a API dispara no boot e na 1ª requisição autenticada de cada fase do dia BRT — * obrigatórias em prod |
 | web | `VITE_API_URL` (http://localhost:3001). **A flag da Pluggy NÃO vive aqui** — o web lê o estado por `GET /api/pluggy/status`; cópia em `VITE_*` divergiria e seria burlável (T-089b) |
-| cli | `DATABASE_URL=file:../rest-api/data/wallet.db` (relativo a packages/cli/), `BRAPI_TOKEN`; para `pluggy:sync` (T-087): `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_USER_EMAIL` (default do `--email=`; sem default silencioso), `PLUGGY_API_URL` (default `https://api.pluggy.ai`). `PLUGGY_ITEM_ID` **saiu do `pluggy:sync`** na T-089a — os items vivem em `pluggy_items`, por usuário, e são registrados por `pluggy:link` (a variável sobrou só como bootstrap desse comando). **Valores só no `.env` local, nunca no repo.** |
+| cli | `DATABASE_URL=file:../rest-api/data/wallet.db` (relativo a packages/cli/), `BRAPI_TOKEN`; para `pluggy:sync` (T-087): `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_USER_EMAIL` (default do `--email=`; sem default silencioso), `PLUGGY_API_URL` (default `https://api.pluggy.ai`). `PLUGGY_ITEM_ID` **saiu do `pluggy:sync`** na T-089a — os items vivem em `pluggy_items`, por usuário, e são registrados por `pluggy:link` (a variável sobrou só como bootstrap desse comando). `market:collect` (T-125b2): as mesmas `MARKET_BACKFILL_*` do rest-api. **Valores só no `.env` local, nunca no repo.** |
 
 O SQLite (`packages/rest-api/data/wallet.db`) é criado no primeiro boot.
 
@@ -202,7 +204,7 @@ O SQLite (`packages/rest-api/data/wallet.db`) é criado no primeiro boot.
 | import | POST /api/import | CSV de corretora; rejeição por linha |
 | import (OFX) | POST /api/import/ofx | extrato bancário OFX 1.x SGML / 2.x XML no corpo cru (`express.raw`, 1 MB); crédito → `income_entries`, débito → `expense_entries`; `external_id = ofx:<FITID>`; sempre 200 com relatório por transação (`imported`/`duplicated`/`rejected`), 400 só para o documento (T-085) |
 | alerts | GET, POST, DELETE /api/alerts[/:id] | backend ativo, sem UI (T-026) |
-| benchmarks | GET /api/benchmarks, GET /api/benchmarks/history?days= | CDI/Ibovespa: acumulado do período (número) e série diária p/ o gráfico (T-068). **Ibovespa (T-125b1)**: lido de `index_daily` quando o banco cobre a janela (pregão até 5 dias de cada borda); senão brapi `range=3mo` pela fila global (prioridade `history`) — a rota só LÊ, quem grava é o `market:collect`. `/` devolve `ibovespa: null` quando nem banco nem brapi (3 meses) cobrem o início da carteira (honesto, em vez do retorno de outro período); fonte fora → `null`. `today` em BRT nas duas |
+| benchmarks | GET /api/benchmarks, GET /api/benchmarks/history?days= | CDI/Ibovespa: acumulado do período (número) e série diária p/ o gráfico (T-068). **Ibovespa (T-125b1)**: lido de `index_daily` quando o banco cobre a janela (pregão até 5 dias do início; no fim, até o último pregão de `market_daily` antes de hoje — T-125b2); senão brapi `range=3mo` pela fila global (prioridade `history`) — a rota só LÊ, quem grava é a coleta. `/` devolve `ibovespa: null` quando nem banco nem brapi (3 meses) cobrem o início da carteira (honesto, em vez do retorno de outro período); fonte fora → `null`. `today` em BRT nas duas |
 | tickers | GET /api/tickers | busca na brapi |
 | market | GET /api/market/today, GET /market/history/:ticker | "Mercado hoje": top 5 altas, baixas e mais negociadas da B3 (brapi `/quote/list`, grátis, cache 15 min, com atraso) + `asOf`/`minTradedValue`. Piso de liquidez: R$ 5 mi/dia, cotação ≥ R$ 1 e valor de mercado conhecido (`rankMarketMovers`, portfolio-core). Dado global (sem `user_id`); brapi fora sem cache → 502. **`/history/:ticker`**: fechamentos diários de 3 meses (máximo do grátis; `^BVSP` aceito) para os minigráficos e o gráfico expandido 5D/1M/3M; cache de 12 h por ticker no `brapi-core`, pela fila global de cotações; `Cache-Control: private, max-age=3600`; 400 ticker malformado, 404 sem histórico, 502 brapi fora |
 | income | CRUD /api/income[/:id] | fontes fixas mensais, sem data |

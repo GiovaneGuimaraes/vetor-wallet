@@ -69,8 +69,13 @@ src/
   `^BVSP` sai daqui: `fetchDailyBars(ticker, { range: '1mo'|'3mo', priority })`
   — `requestDailyHistory` generalizado com `range` e `volume` por ponto
   (`DailyBar`), **sem cache** (o cache disto é o banco; a rota só cai aqui quando
-  `index_daily` não cobre a janela) e com coalescência por `ticker|range` (quem
-  chega depois herda a prioridade de quem pediu primeiro). `fetchDailyHistory`
+  `index_daily` não cobre a janela) e com coalescência por `ticker|range|prioridade`:
+  reaproveita só pendente de prioridade IGUAL OU MAIOR (T-125b2 — antes quem
+  chegava depois herdava a prioridade de quem pediu primeiro, e um backfill na
+  fila rebaixava o pedido da tela). Tela com só um `backfill` pendente abre
+  requisição própria em `history`: 1 de cota a mais, em troca de não esperar a
+  fila de backfill. O backfill (`market-data-core`, T-125b2) também usa
+  `fetchDailyBars(t, { range: '1mo', priority: 'backfill' })`. `fetchDailyHistory`
   (gráficos, cache 12 h) segue igual e **tira o volume** antes de cachear: o
   contrato `TickerHistory` do web não mudou.
 - **Promise compartilhada só rejeita com erro REAL da brapi** (rede, timeout,

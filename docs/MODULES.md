@@ -132,19 +132,26 @@ Packages:
   chegam **injetadas** (`deps`) — o core não importa o `brapi-core`. Desde a T-125b1 (onda 2,
   parte 1) também grava o Ibovespa em `index_daily` (`collectIndexHistory`, 1 requisição COM
   token por dia no máximo, depois de "hoje" e no mesmo lock), lê a série (`readIndexSeries`) e
-  expõe o CALENDÁRIO de pregões (`listIndexTradeDates`) que o backfill da onda 2b vai usar; e
-  não grava o `/list` com relógio atrasado na abertura (`skipped/clock-lagging`).
+  expõe o CALENDÁRIO de pregões (`listIndexTradeDates`); e não grava o `/list` com relógio
+  atrasado na abertura (`skipped/clock-lagging`). Desde a T-125b2: índice 1×/fase (antes/depois
+  de 18:15) e o **backfill dos últimos 15 dias** (`backfillMarketData`) — tickers em carteira
+  sempre, universo por liquidez dentro de um orçamento de cota (execução/dia/teto mensal em
+  `brapi_usage`), tentativas em `market_backfill_attempts`. Dono também dessas duas tabelas.
 - `packages/brapi-core` *(Integração)* — `fetchMarketListAll` (paginado, sem token),
   `fetchMarketClock` (`/quote/PETR4` sem token) e `fetchDailyBars` (histórico `1mo`/`3mo` com
   volume, pela fila global; prioridade `backfill` para a coleta, T-125b1).
-- `packages/cli` — `market:collect`, que compõe os dois e roda no `DATABASE_URL` (o índice só
-  com `BRAPI_TOKEN`).
-- `packages/rest-api` — `/api/benchmarks` LÊ `index_daily` (T-125b1); nunca grava.
+- `packages/cli` — `market:collect [--no-backfill] [--budget=N]`, que compõe os dois e roda no
+  `DATABASE_URL` (índice e backfill só com `BRAPI_TOKEN`; prioritários do `portfolio-core`).
+- `packages/rest-api` — `/api/benchmarks` LÊ `index_daily` (T-125b1; fim da cobertura pelo
+  último pregão de `market_daily`, T-125b2); nunca grava pela rota. Desde a T-125b2 dispara a
+  coleta SEM cron (`middleware/marketDataTrigger.ts`): no boot e na 1ª requisição autenticada de
+  cada fase do dia BRT, em segundo plano.
 
-**Exceção registrada**: as quatro tabelas são **globais, sem `user_id`** (como `quote_snapshots`
+**Exceção registrada**: as seis tabelas (as quatro da onda 1 + `brapi_usage` e
+`market_backfill_attempts`, T-125b2) são **globais, sem `user_id`** (como `quote_snapshots`
 e `plans`). Nenhuma rota nova: `/api/plans` continua a única ROTA sem filtro por usuário, e
 **nenhuma rota exporta a base bruta** (termos da brapi proíbem redistribuir). Ondas seguintes:
-backfill de 15 dias dos tickers e disparo no boot (2b); leitura nos gráficos e no `/api/market` (3).
+leitura nos gráficos e no `/api/market` (3). A 2b (backfill e disparo sem cron) saiu na T-125b2.
 Detalhe em `packages/market-data-core/CLAUDE.md`.
 
 ---

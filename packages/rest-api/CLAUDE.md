@@ -93,7 +93,8 @@ Na T-099c (Ciclo 19) saiu o resto, esvaziando `services/`:
 - `@vetor-wallet/portfolio-core` (de `services/{portfolio,portfolioHistory,wallets,snapshots}.ts`)
   — preço médio ponderado, validação de SELL, série valor × custo, carteiras e a
   coleta de snapshots. **`api/index.ts` continua ligando o `catchUpIfNeeded`
-  no boot** — é o único gatilho da coleta; o `startSnapshotScheduler(30min, …)`
+  no boot** (desde a T-125b2 pelo gatilho de mercado, que também o dispara na 1ª
+  requisição da fase pós-fechamento — ver abaixo); o `startSnapshotScheduler(30min, …)`
   que acompanhava essa chamada foi removido na T-109b. Desde a T-104 (fatias 1/2
   e 2/2 da migração de formato) **toda** função do package que toca banco recebe
   o client injetado, e desde a T-114 ele é `query: Query` —
@@ -105,7 +106,27 @@ Na T-099c (Ciclo 19) saiu o resto, esvaziando `services/`:
 - `@vetor-wallet/insights-core` (de `services/{benchmarks,benchmarkHistory}.ts`)
   — benchmarks CDI/Ibovespa. O job horário saiu na T-109a.
 - `@vetor-wallet/market-data-core` (T-125b1) — `readIndexSeries` para o Ibovespa
-  do `/api/benchmarks` (só leitura; quem grava `index_daily` é a coleta).
+  do `/api/benchmarks` (só leitura; quem grava `index_daily` é a coleta). Desde a
+  T-125b2 a rota também lê `readLastTradeDate` (`MAX(trade_date)` de
+  `market_daily` ANTES de hoje): o índice no banco só cobre o FIM da janela se
+  chega a esse pregão; parado antes disso → brapi (antes a folga de 5 dias
+  aceitava um fim defasado sem sinal ao cliente). Hoje fica de fora de propósito:
+  o candle de hoje pode faltar no histórico da brapi e cada request da noite iria
+  à brapi.
+- **Coleta de mercado SEM cron (T-125b2)**: `api/marketData.ts` compõe as deps
+  reais (`buildMarketDataDeps`: índice e backfill só com `BRAPI_TOKEN`, 404 do
+  ticker → `null`) e `runMarketDataCollection` (prioritários de
+  `resolveActiveTickers`, orçamento de `backfillBudgetFromEnv(process.env)` —
+  `MARKET_BACKFILL_RUN_BUDGET`/`_DAILY_BUDGET`/`_MONTHLY_CAP`).
+  `middleware/marketDataTrigger.ts` guarda em memória a chave data BRT + fase
+  (antes/depois de 18:15, `brtPhase`) e dispara a coleta quando ela muda: no
+  boot (`fireIfNewPhase()`, depois do `initDb`) e na 1ª requisição AUTENTICADA de
+  cada fase (middleware global montado logo depois do `session`, olhando
+  `req.session.userId` — escolhido em vez de mexer no `requireAuth`, que é por
+  rota). Na fase pós-fechamento dispara também o `catchUpIfNeeded`, que por isso
+  saiu da chamada direta do boot (antes de 18:15 a guarda dele já retornava sem
+  fazer nada — mesmo efeito). Fire-and-forget: nunca atrasa a resposta, erro
+  (até síncrono) vira log `market-data.trigger.failed`. Sem `setInterval`.
 - `@vetor-wallet/auth-core` (de `api/auth/service.ts`) — credenciais, perfil e
   papéis. `auth/middleware.ts` e `auth/router.ts` **ficam aqui** (são Express) e
   importam do package; os testes que sobem app Express (`middleware.test.ts`,

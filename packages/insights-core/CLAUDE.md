@@ -34,8 +34,11 @@ fechamentos `DailyClose[]` já datados em BRT e calcula:
 - `ibovespaReturnFromCloses(points, from, to)` — acumulado do primeiro ao último fechamento; **`null` quando
   os pontos não cobrem a janela**: uma carteira de 2 anos não recebe mais o retorno dos últimos 3 meses
   rotulado como do período inteiro.
-- `coversWindow(dates, from, to, slack = 5)` — critério de cobertura: pregão em `[from, from+5]` e em
-  `[to-5, to]` (5 dias cobre fim de semana + Carnaval). Não procura buraco no meio — documentado.
+- `coversWindow(dates, from, to, { slackDays = 5, lastKnownTradeDate })` — critério de cobertura: pregão em
+  `[from, from+5]` e em `[to-5, to]` (5 dias cobre fim de semana + Carnaval). Não procura buraco no meio —
+  documentado. **T-125b2**: com `lastKnownTradeDate` (o último pregão que o app conhece, passado pela rota),
+  o FIM exige ponto em `[min(lastKnownTradeDate, to), to]` — a folga aceitava uma série parada há dias e o
+  retorno saía até um fim defasado. A assinatura mudou de `slack` posicional para objeto de opções.
 
 Quem busca os pontos é a rota `/api/benchmarks`: `index_daily` (`market-data-core`, só leitura) quando cobre
 a janela, senão `fetchDailyBars` do `brapi-core` (`3mo`, prioridade `history`). Este package **não importa**
