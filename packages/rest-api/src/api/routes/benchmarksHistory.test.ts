@@ -33,6 +33,22 @@ function brtDate(delta = 0): string {
   return new Date(Date.now() - 3 * 60 * 60 * 1000 + delta * 86_400_000).toISOString().slice(0, 10);
 }
 
+/**
+ * Um ponto do `^BVSP` por dia em `[from, to]` (deltas de hoje BRT), num INSERT
+ * só: dezenas de INSERTs avulsos estouravam os 5 s do teste com a suíte inteira
+ * rodando em paralelo (T-125c).
+ */
+async function seedIndex(from: number, to: number, close: (d: number) => number) {
+  const { db } = await import('@vetor-wallet/db');
+  const rows: string[] = [];
+  for (let d = from; d <= to; d++) {
+    rows.push(`('^BVSP','${brtDate(d)}',${close(d)},'history',1,'2026-12-01T00:00:00.000Z')`);
+  }
+  await db.execute(
+    `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at) VALUES ${rows.join(',')}`
+  );
+}
+
 interface SeriesPoint {
   date: string;
   value: number;
@@ -159,13 +175,7 @@ describe('GET /api/benchmarks/history (T-068)', () => {
     // T-125c: a ida à brapi do 1º teste gravou o ponto dela em index_daily.
     await db.execute(`DELETE FROM index_daily`);
     // Um ponto por dia nos últimos 40 dias: cobre o início e o fim da janela de 30.
-    for (let d = -40; d <= 0; d++) {
-      await db.execute({
-        sql: `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at)
-              VALUES ('^BVSP', ?, ?, 'history', 1, '2026-12-01T00:00:00.000Z')`,
-        args: [brtDate(d), 100_000 - d],
-      });
-    }
+    await seedIndex(-40, 0, (d) => 100_000 - d);
     const brapiCalls: string[] = [];
     vi.stubGlobal('fetch', async (input: string | URL) => {
       const url = String(input);
@@ -192,13 +202,7 @@ describe('GET /api/benchmarks/history (T-068)', () => {
     // O índice para há 3 dias (dentro da antiga folga de 5), mas o app conhece
     // um pregão de ontem em market_daily: o fim está defasado.
     await db.execute(`DELETE FROM index_daily`);
-    for (let d = -40; d <= -3; d++) {
-      await db.execute({
-        sql: `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at)
-              VALUES ('^BVSP', ?, 100, 'history', 1, '2026-12-01T00:00:00.000Z')`,
-        args: [brtDate(d)],
-      });
-    }
+    await seedIndex(-40, -3, () => 100);
     await db.execute({
       sql: `INSERT INTO market_daily VALUES (?, 'PETR4', 30, 0, 1, NULL, 'stock', 'list', 1, 'x')`,
       args: [brtDate(-1)],
