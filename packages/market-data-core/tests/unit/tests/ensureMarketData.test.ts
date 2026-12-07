@@ -150,6 +150,64 @@ describe('ensureMarketData', () => {
     expect(d.fetchMarketClock).toHaveBeenCalledTimes(2);
   });
 
+  it('índice roda depois de hoje, no mesmo lock; relatório soma as requisições com token', async () => {
+    const { query, texts } = routedQuery();
+    const d: MarketDataDeps = {
+      ...deps(),
+      fetchIndexHistory: jest.fn(async () => [{ date: '2026-12-04', close: 120, volume: null }]),
+    };
+
+    const report = await ensureMarketData({ query, deps: d, now: () => SATURDAY_NOON });
+
+    expect(report).toMatchObject({
+      status: 'collected',
+      requestsWithToken: 1,
+      index: { symbol: '^BVSP', status: 'collected', inserted: 1, requestsWithToken: 1 },
+    });
+    const indexWrite = texts.findIndex((t) => t.startsWith('INSERT INTO index_daily'));
+    const todayWrite = texts.findIndex((t) => t.startsWith('INSERT INTO market_daily'));
+    expect(todayWrite).toBeLessThan(indexWrite);
+    expect(indexWrite).toBeLessThan(texts.length - 1); // antes de liberar o lock
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('index=collected'));
+  });
+
+  it('falha do índice não invalida a coleta de hoje (loga como erro)', async () => {
+    const { query } = routedQuery();
+    const d: MarketDataDeps = {
+      ...deps(),
+      fetchIndexHistory: jest.fn(async () => {
+        throw new Error('brapi responded with 500 for ^BVSP');
+      }),
+    };
+
+    const report = await ensureMarketData({ query, deps: d, now: () => SATURDAY_NOON });
+
+    expect(report).toMatchObject({
+      status: 'collected',
+      inserted: 1,
+      index: { status: 'failed', reason: 'error' },
+    });
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('index: brapi responded with 500'));
+  });
+
+  it('sem token o índice é pulado sem barulho; lock ocupado → índice not-run', async () => {
+    const free = await ensureMarketData({
+      query: routedQuery().query,
+      deps: deps(),
+      now: () => SATURDAY_NOON,
+    });
+    expect(free.index).toMatchObject({ status: 'skipped', reason: 'no-token' });
+    expect(free.requestsWithToken).toBe(0);
+
+    const busy = await ensureMarketData({
+      query: routedQuery({ lock: () => ({ rows: [], rowCount: 0 }) }).query,
+      deps: deps(),
+      now: () => SATURDAY_NOON,
+    });
+    expect(busy.index).toMatchObject({ status: 'skipped', reason: 'not-run' });
+    expect(err).not.toHaveBeenCalled();
+  });
+
   it('sem `now`, usa o relógio real; o lock tem o nome da coleta', async () => {
     const calls: unknown[][] = [];
     const { query } = routedQuery();

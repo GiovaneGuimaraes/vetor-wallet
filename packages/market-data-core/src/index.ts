@@ -3,7 +3,16 @@ export type { EnsureMarketDataParams } from './ensureMarketData';
 export { collectToday } from './collectToday';
 export type { CollectTodayParams } from './collectToday';
 export type { CollectTodayReport } from './emptyReport';
+export { collectIndexHistory, IBOVESPA_SYMBOL } from './collectIndexHistory';
+export type { CollectIndexHistoryParams } from './collectIndexHistory';
+export { readIndexSeries } from './readIndexSeries';
+export type { ReadIndexSeriesParams } from './readIndexSeries';
+export { listIndexTradeDates } from './listIndexTradeDates';
+export type { ListIndexTradeDatesParams } from './listIndexTradeDates';
+export { upsertIndexDaily } from './upsertIndexDaily';
+export type { UpsertIndexDailyParams } from './upsertIndexDaily';
 export { isFinalTradeDate, FINAL_CUTOFF_MINUTES_BRT } from './isFinalTradeDate';
+export { isClockLagging, CLOCK_LAG_CUTOFF_MINUTES_BRT } from './isClockLagging';
 export { toBrtParts } from './toBrtParts';
 export type { BrtParts } from './toBrtParts';
 export { acquireJobLock, JOB_LOCK_LEASE_MS } from './acquireJobLock';
@@ -23,4 +32,6 @@ export type {
   MarketDailyRow,
   MarketDataSource,
   ExistingDailyRow,
+  IndexDailyRow,
+  IndexReport,
 } from './types';

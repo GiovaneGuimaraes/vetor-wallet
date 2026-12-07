@@ -2,6 +2,7 @@ import type { Query } from '@vetor-wallet/query';
 import type { MarketListItem } from '@vetor-wallet/shared';
 import { emptyReport, type CollectTodayReport } from './emptyReport';
 import { errorMessage } from './errorMessage';
+import { isClockLagging } from './isClockLagging';
 import { isFinalTradeDate } from './isFinalTradeDate';
 import { readExistingDaily } from './readExistingDaily';
 import { toBrtParts } from './toBrtParts';
@@ -31,7 +32,9 @@ export interface CollectTodayParams {
  * 1. **Relógio** (`fetchMarketClock`): `tradeDate` = data BRT do último
  *    negócio. Falhou → `skipped/no-clock` e NADA é gravado: melhor buraco
  *    honesto que data inventada. Relógio inválido, no futuro ou com mais de
- *    `MAX_CLOCK_AGE_DAYS` dias também vira `skipped/no-clock`.
+ *    `MAX_CLOCK_AGE_DAYS` dias também vira `skipped/no-clock`. Relógio
+ *    atrasado na abertura (dia útil ≥ 10:00 BRT apontando a véspera,
+ *    `isClockLagging`) vira `skipped/clock-lagging`, também sem gravar.
  * 2. **Lista** (`fetchMarketListAll`): falhou qualquer página → `failed/
  *    list-failed` e nada é gravado (não há universo pela metade gravado como
  *    completo; a próxima coleta preenche).
@@ -64,8 +67,13 @@ export async function collectToday(params: CollectTodayParams): Promise<CollectT
     const error = `implausible market clock: trade date ${tradeDate}, ${ageDays} day(s) from today`;
     return { ...report, status: 'skipped', reason: 'no-clock', error };
   }
-  const isFinal = isFinalTradeDate(tradeDate, now);
   report.tradeDate = tradeDate;
+  if (isClockLagging(tradeDate, now)) {
+    // Dia útil ≥ 10:00 BRT com relógio na véspera: o preço do `/list` pode já
+    // ser de hoje — não dá para saber o dia dele, então nada é gravado.
+    return { ...report, status: 'skipped', reason: 'clock-lagging' };
+  }
+  const isFinal = isFinalTradeDate(tradeDate, now);
   report.isFinal = isFinal;
 
   let list: MarketListItem[];
