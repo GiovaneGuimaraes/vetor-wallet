@@ -10,6 +10,8 @@ export interface FetchDailyBarsOptions {
 }
 
 const inFlight = new Map<string, Promise<TickerDailyBars>>();
+/** Da mais alta para a mais baixa — a mesma ordem da fila. */
+const PRIORITY_ORDER: BrapiPriority[] = ['quote', 'history', 'backfill'];
 
 /** Só para teste. */
 export function _resetDailyBarsInFlight(): void {
@@ -21,8 +23,10 @@ export function _resetDailyBarsInFlight(): void {
  * cache disto é o banco — `index_daily` é gravado pelo `market-data-core`, e a
  * rota só cai aqui quando o banco não cobre a janela. Passa pela fila GLOBAL da
  * brapi (`enqueueBrapi`) com a prioridade pedida; chamadas concorrentes do
- * mesmo `ticker`+`range` compartilham UMA requisição (quem chega depois herda
- * a prioridade de quem pediu primeiro). A entrada sai de `inFlight` antes de a
+ * mesmo `ticker`+`range` compartilham UMA requisição quando a pendente tem
+ * prioridade igual ou MAIOR que a pedida (T-125b2). Pedido da tela com só um
+ * `backfill` pendente abre requisição própria em `history` — custa 1 de cota,
+ * mas a tela não espera a fila de backfill. A entrada sai de `inFlight` antes de a
  * Promise assentar para quem espera: depois de uma falha, o próximo pede de
  * novo. LANÇA o erro da requisição — degradar é decisão de quem chama.
  */
@@ -31,9 +35,13 @@ export function fetchDailyBars(
   options: FetchDailyBarsOptions = {}
 ): Promise<TickerDailyBars> {
   const { range = '3mo', priority = 'history' } = options;
-  const key = `${ticker}|${range}`;
-  const pending = inFlight.get(key);
-  if (pending) return pending;
+  const key = `${ticker}|${range}|${priority}`;
+  // Reaproveita só requisição de prioridade IGUAL OU MAIOR: um backfill já na
+  // fila não pode rebaixar o pedido da tela (achado do revisor da #290).
+  for (const level of PRIORITY_ORDER.slice(0, PRIORITY_ORDER.indexOf(priority) + 1)) {
+    const pending = inFlight.get(`${ticker}|${range}|${level}`);
+    if (pending) return pending;
+  }
 
   const p: Promise<TickerDailyBars> = enqueueBrapi(
     () => requestDailyHistory(ticker, range),

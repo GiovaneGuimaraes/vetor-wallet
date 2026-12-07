@@ -162,6 +162,9 @@ importers:
       '@vetor-wallet/pluggy-core':
         specifier: workspace:*
         version: link:../pluggy-core
+      '@vetor-wallet/portfolio-core':
+        specifier: workspace:*
+        version: link:../portfolio-core
       '@vetor-wallet/query':
         specifier: workspace:*
         version: link:../query

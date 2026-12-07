@@ -31,7 +31,37 @@ describe('coversWindow (T-125b1)', () => {
   });
 
   it('folga configurável', () => {
-    expect(coversWindow(['2026-11-06', '2026-12-06'], '2026-11-04', '2026-12-06', 1)).toBe(false);
+    expect(
+      coversWindow(['2026-11-06', '2026-12-06'], '2026-11-04', '2026-12-06', { slackDays: 1 })
+    ).toBe(false);
+  });
+
+  it('T-125b2: com o último pregão conhecido, fim defasado NÃO cobre (mesmo dentro da folga)', () => {
+    // Sexta 12-04 é o último pregão; a série parou na terça 12-01 — a folga
+    // de 5 dias aceitaria, o critério novo manda à brapi.
+    const dates = ['2026-11-05', '2026-12-01'];
+    expect(coversWindow(dates, '2026-11-04', '2026-12-06')).toBe(true);
+    expect(
+      coversWindow(dates, '2026-11-04', '2026-12-06', { lastKnownTradeDate: '2026-12-04' })
+    ).toBe(false);
+    expect(
+      coversWindow([...dates, '2026-12-04'], '2026-11-04', '2026-12-06', {
+        lastKnownTradeDate: '2026-12-04',
+      })
+    ).toBe(true);
+  });
+
+  it('T-125b2: último pregão conhecido depois de `to` é limitado a `to`; null cai na folga', () => {
+    expect(
+      coversWindow(['2026-11-05', '2026-11-20'], '2026-11-04', '2026-11-20', {
+        lastKnownTradeDate: '2026-12-04',
+      })
+    ).toBe(true);
+    expect(
+      coversWindow(['2026-11-05', '2026-12-04'], '2026-11-04', '2026-12-06', {
+        lastKnownTradeDate: null,
+      })
+    ).toBe(true);
   });
 });
 
