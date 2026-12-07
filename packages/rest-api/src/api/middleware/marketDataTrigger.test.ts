@@ -13,7 +13,7 @@ const TUESDAY_09H = new Date('2026-12-08T12:00:00.000Z');
 /** Deixa os jobs fire-and-forget (microtasks) correrem. */
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(collectImpl: () => Promise<unknown> = async () => ({})) {
+function setup(collectImpl: () => Promise<unknown> = async () => ({ status: 'collected' })) {
   let clock = MONDAY_14H;
   const collect = vi.fn(collectImpl);
   const catchUp = vi.fn(async () => undefined);
@@ -126,6 +126,68 @@ describe('createMarketDataTrigger (T-125b2: disparo sem cron)', () => {
     expect(sync.fireIfNewPhase()).toBe(true);
     await flush();
     expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('"error":"sync"'));
+  });
+
+  it('T-125c: coleta que falha ou sai skipped/locked é tentada de novo na MESMA fase, só depois de 5 min', async () => {
+    const outcomes: Array<() => Promise<unknown>> = [
+      async () => {
+        throw new Error('brapi fora');
+      },
+      async () => ({ status: 'skipped', reason: 'locked' }),
+      async () => ({ status: 'collected' }),
+    ];
+    const { app, collect, setClock } = setup(() => (outcomes.shift() as () => Promise<unknown>)());
+    const agent = request.agent(app);
+    await agent.post('/login');
+    const at = (min: number) => new Date(MONDAY_14H.getTime() + min * 60_000);
+
+    await agent.get('/data'); // 14:00 → falha
+    await flush();
+    setClock(at(4));
+    await agent.get('/data'); // 4 min depois: ainda dentro do intervalo
+    await flush();
+    expect(collect).toHaveBeenCalledTimes(1);
+
+    setClock(at(5));
+    await agent.get('/data'); // 5 min: tenta de novo → skipped/locked
+    await flush();
+    expect(collect).toHaveBeenCalledTimes(2);
+
+    setClock(at(11));
+    await agent.get('/data'); // tenta de novo → collected: fecha a fase
+    await flush();
+    expect(collect).toHaveBeenCalledTimes(3);
+
+    setClock(at(60));
+    await agent.get('/data');
+    await flush();
+    expect(collect).toHaveBeenCalledTimes(3); // ok → não tenta mais na fase
+
+    setClock(MONDAY_19H);
+    await agent.get('/data');
+    await flush();
+    expect(collect).toHaveBeenCalledTimes(4); // fase nova: dispara na hora
+  });
+
+  it('T-125c: nunca dispara com uma coleta da fase ainda em voo; snapshot 1× por fase', async () => {
+    let release!: () => void;
+    const { app, collect, catchUp, setClock } = setup(
+      () => new Promise((r) => (release = () => r({ status: 'failed' })))
+    );
+    setClock(MONDAY_19H);
+    const agent = request.agent(app);
+    await agent.post('/login');
+    await agent.get('/data');
+    setClock(new Date(MONDAY_19H.getTime() + 10 * 60_000));
+    await agent.get('/data'); // ainda em voo
+    expect(collect).toHaveBeenCalledTimes(1);
+    release();
+    await flush();
+    await agent.get('/data'); // falhou e já passou o intervalo: tenta de novo
+    await flush();
+    expect(collect).toHaveBeenCalledTimes(2);
+    expect(catchUp).toHaveBeenCalledTimes(1);
+    release();
   });
 
   it('a resposta não espera a coleta', async () => {

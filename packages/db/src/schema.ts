@@ -1,5 +1,10 @@
 import { db } from './client';
-import { dropGoalsSchema, normalizeExistingCategories, seedPlans } from './migrations';
+import {
+  dropGoalsSchema,
+  normalizeExistingCategories,
+  seedPlans,
+  widenBrapiUsageKinds,
+} from './migrations';
 import { cleanupExpiredSessions } from './sessionStore';
 
 export async function initDb() {
@@ -661,7 +666,7 @@ export async function initDb() {
   await db.execute(`
     CREATE TABLE IF NOT EXISTS brapi_usage (
       usage_date TEXT    NOT NULL,
-      kind       TEXT    NOT NULL CHECK(kind IN ('index','priority','universe')),
+      kind       TEXT    NOT NULL CHECK(kind IN ('index','priority','universe','chart')),
       requests   INTEGER NOT NULL,
       PRIMARY KEY (usage_date, kind)
     )
@@ -701,6 +706,7 @@ export async function initDb() {
   // tabela). Precisa vir DEPOIS do loop de ALTER acima, que é quem garante a
   // existência de `transfer_group` — a coluna que o rebuild preserva.
   await dropGoalsSchema();
+  await widenBrapiUsageKinds();
 
   await normalizeExistingCategories();
   await seedPlans();

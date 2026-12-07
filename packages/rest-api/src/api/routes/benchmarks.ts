@@ -7,9 +7,10 @@ import {
   ibovespaReturnFromCloses,
   ibovespaSeriesFromCloses,
 } from '@vetor-wallet/insights-core';
-import { fetchDailyBars, fetchQuotes } from '@vetor-wallet/brapi-core';
+import { fetchQuotes } from '@vetor-wallet/brapi-core';
 import {
   IBOVESPA_SYMBOL,
+  loadTickerHistory,
   readIndexSeries,
   readLastTradeDate,
 } from '@vetor-wallet/market-data-core';
@@ -23,6 +24,7 @@ import { db } from '@vetor-wallet/db';
 import { createSqliteQuery } from '@vetor-wallet/query';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { requireAuth } from '../auth/middleware';
+import { fetchChartHistory } from '../marketData';
 import type { BenchmarkData, BenchmarkHistoryResponse, DailyClose } from '@vetor-wallet/shared';
 
 const router = Router();
@@ -54,9 +56,14 @@ const todayBrt = () => getBRTDate().toISOString().split('T')[0];
  * ANTES de hoje — `MAX(trade_date)` de `market_daily`, que a coleta mantém
  * fresco pelo relógio da brapi; T-125b2. Antes de hoje e não hoje: o candle
  * de hoje pode ainda não estar no histórico da brapi, e exigi-lo mandaria toda
- * request da noite à brapi. Sem `market_daily` vale a folga de 5 dias). Senão, a brapi pela fila GLOBAL
- * (`fetchDailyBars`, `range=3mo`, prioridade `history` — cotação passa na
- * frente). `fetchFallback: false` pula a brapi. Brapi fora → `null`.
+ * request da noite à brapi. Sem `market_daily` vale a folga de 5 dias). Senão,
+ * `loadTickerHistory('^BVSP')` — o mesmo caminho do gráfico (T-125c): a série
+ * de 3 meses do banco se ELA basta (janela maior que 3 meses nunca é coberta
+ * pela brapi, e antes ia à brapi a CADA request); senão a brapi pela fila
+ * (`range=3mo`, prioridade `history`), que grava os pregões em `index_daily` e
+ * conta a requisição em `brapi_usage` (`chart`) — fora do teto do job.
+ * `fetchFallback: false` pula a brapi. Brapi fora → `null` (nunca a série
+ * defasada do banco: `db-fallback` é recusado).
  */
 async function loadIbovespaCloses(
   from: string,
@@ -70,12 +77,14 @@ async function loadIbovespaCloses(
   const dates = stored.map((p) => p.date);
   if (coversWindow(dates, from, to, { lastKnownTradeDate })) return stored;
   if (!fetchFallback) return null;
-  try {
-    const history = await fetchDailyBars(IBOVESPA_SYMBOL, { range: '3mo', priority: 'history' });
-    return history.points;
-  } catch {
-    return null;
-  }
+  const result = await loadTickerHistory({
+    query,
+    ticker: IBOVESPA_SYMBOL,
+    now: new Date(),
+    fetchHistory: fetchChartHistory,
+  });
+  if (result.status !== 'ok' || result.source === 'db-fallback') return null;
+  return result.history.points;
 }
 
 /**

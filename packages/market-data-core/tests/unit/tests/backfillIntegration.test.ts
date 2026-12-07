@@ -131,6 +131,7 @@ describe('backfill dos últimos 15 dias contra o SQLite real (T-125b2)', () => {
       source: 'history',
       is_final: 1,
     });
+    expect(r.charged).toEqual({ priority: 1, universe: 0 }); // 200 → cobrada (T-125c)
     expect(await usage()).toEqual([{ usage_date: '2026-12-07', kind: 'priority', requests: 1 }]);
     expect(await execute('SELECT * FROM market_backfill_attempts')).toEqual([
       {
@@ -222,7 +223,9 @@ describe('backfill dos últimos 15 dias contra o SQLite real (T-125b2)', () => {
       pendingUniverse: 1,
     });
     expect(await execute('SELECT * FROM market_backfill_attempts')).toEqual([]);
-    expect(await usage()).toEqual([{ usage_date: '2026-12-07', kind: 'priority', requests: 1 }]);
+    // T-125c: o 401 não é cobrado pela brapi → não entra no contador do teto.
+    expect(r.charged).toEqual({ priority: 0, universe: 0 });
+    expect(await usage()).toEqual([]);
   });
 
   it('ajuste do revisor: 429 no universo para na hora; erro comum (500) não para', async () => {
@@ -243,7 +246,8 @@ describe('backfill dos últimos 15 dias contra o SQLite real (T-125b2)', () => {
       requests: { universe: 2 },
       errors: 2,
       pendingUniverse: 1,
-      remaining: { run: 38, daily: 98 },
+      remaining: { run: 38, daily: 100 }, // T-125c: tentativa falha não gasta o diário
+      charged: { universe: 0 },
     });
     expect(
       await execute('SELECT ticker, last_status FROM market_backfill_attempts ORDER BY ticker')
@@ -347,7 +351,15 @@ describe('backfill dos últimos 15 dias contra o SQLite real (T-125b2)', () => {
         priorityTickers: ['GONE3', 'OLD3', 'FAIL3'],
       });
 
-    expect(await run(MONDAY_14H)).toMatchObject({ empty: 2, errors: 1, coolingDown: 0 });
+    expect(await run(MONDAY_14H)).toMatchObject({
+      empty: 2,
+      errors: 1,
+      coolingDown: 0,
+      // T-125c: 3 tentativas, só o 200 (OLD3, vazio na janela) é cobrado — 404 e 500 não
+      requests: { priority: 3 },
+      charged: { priority: 1 },
+    });
+    expect(await usage()).toEqual([{ usage_date: '2026-12-07', kind: 'priority', requests: 1 }]);
     expect(await run(MONDAY_15H)).toMatchObject({ requests: { priority: 0 }, coolingDown: 3 });
     const tuesday = await run(TUESDAY_14H);
     expect(tuesday).toMatchObject({ requests: { priority: 1 }, coolingDown: 2 }); // só o FAIL3

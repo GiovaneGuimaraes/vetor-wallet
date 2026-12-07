@@ -466,10 +466,12 @@ CREATE TABLE IF NOT EXISTS job_locks (
 );
 -- Backfill de 15 dias (T-125b2, dono: market-data-core). Também GLOBAIS.
 -- Requisições COM token da coleta por dia BRT e tipo: o teto mensal e o
--- orçamento diário leem daqui; +1 por requisição feita (inclusive falha).
+-- orçamento diário leem daqui. T-125c: +1 só por requisição COBRADA (200), e
+-- 'chart' = ida das rotas dos gráficos (contada, fora do teto do job). Banco da
+-- T-125b2 ganha o CHECK novo por rebuild (widenBrapiUsageKinds, idempotente).
 CREATE TABLE IF NOT EXISTS brapi_usage (
   usage_date TEXT NOT NULL,                  -- YYYY-MM-DD (BRT)
-  kind TEXT NOT NULL CHECK(kind IN ('index','priority','universe')),
+  kind TEXT NOT NULL CHECK(kind IN ('index','priority','universe','chart')),
   requests INTEGER NOT NULL,
   PRIMARY KEY (usage_date, kind)
 );

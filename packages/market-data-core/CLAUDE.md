@@ -17,8 +17,8 @@ em que o app é usado, para gráficos longos e um "Mercado hoje" resiliente.
 **2a/b1 (T-125b1)** = Ibovespa em `index_daily` (o calendário de pregões), leitura
 pela rota `/api/benchmarks` e o `clock-lagging`; **2b (T-125b2)** = backfill de 15
 dias dos tickers por `/quote/{t}?range=1mo` com orçamento de cota e disparo no
-boot/1ª requisição de cada fase (na API). 3 = leitura nos gráficos e no
-`/api/market` — não está aqui.
+boot/1ª requisição de cada fase (na API); **3 (T-125c)** = os gráficos, o card
+"Preço por ação" e o "Mercado hoje" leem do banco (seção própria abaixo).
 
 ## Regras de domínio (não reabrir sem o humano/orquestrador)
 
@@ -119,6 +119,14 @@ depois do fechamento e vira definitivo no mesmo dia — antes ficava com o preç
 1ª coleta até o dia seguinte (achado do revisor da #290). Máximo ≈2 requisições
 por dia. O índice também respeita o teto mensal (`skipped/budget`).
 
+**No máximo 1 busca COBRADA do índice por fase, mesmo sem escrita (T-125c).** O
+banco só prova "já buscou nesta fase" quando a busca gravou algo. Num feriado em
+dia útil (tudo definitivo e a brapi sem candle de hoje) ou com relógio falho
+(`lastTradeDate` null), a busca não escreve nada — e o gatilho da API retenta a
+coleta a cada 5 min enquanto ela não sai `collected`. Uma memória do processo
+(símbolo → `brtPhase().key` da última busca cobrada) pula essas retentativas
+(`up-to-date`). Busca que falhou não marca (não foi cobrada; tenta de novo).
+
 ## Backfill dos últimos 15 dias (T-125b2)
 
 `backfillMarketData`, no mesmo lock, depois de hoje e do índice:
@@ -162,8 +170,11 @@ volume` da linha mais recente DENTRO da janela; sem linha = 0; empate por
   | `MARKET_BACKFILL_DAILY_BUDGET` | 100     | universo, por dia BRT                                                                                |
   | `MARKET_BACKFILL_MONTHLY_CAP`  | 3000    | TUDO com token do job no mês BRT (índice + prioritários + universo) — 20% dos 15.000 do plano grátis |
 
-  Contador persistido em `brapi_usage(usage_date, kind)`, +1 por requisição FEITA
-  (inclusive a que falhou — conservador: a brapi só cobra 200).
+  Contador persistido em `brapi_usage(usage_date, kind)`, +1 por requisição
+  **COBRADA** (200) desde a T-125c — antes contava toda tentativa, e um 401/429/
+  404/erro de rede comia o teto sem gastar cota (achado do revisor da #291). A
+  tentativa segue no relatório (`requests`); a cobrada vai em `charged` e no
+  teto. 404 = `null` da dep = não cobrado. Índice idem (`index.charged`).
 
 - **Pior caso mensal**: 31 dias × (2 índice + N prioritários + 100 universo) =
   31 × (102 + N). Com N = 10 tickers em carteira: 3.472 — **acima** do teto, então
@@ -186,6 +197,62 @@ volume` da linha mais recente DENTRO da janela; sem linha = 0; empate por
   `asset_type` — o histórico não traz `market_cap`.
 - **Falha**: de UM ticker → tentativa `error` e o laço segue; de banco →
   `failed/error` (não invalida hoje nem o índice); nunca lança.
+
+## Leitura nos gráficos e no "Mercado hoje" (T-125c)
+
+Objetivo: depender menos da brapi e gastar menos cota (os históricos dos
+gráficos gastavam ~1.000 req/mês no plano grátis de 15.000).
+
+- **`loadTickerHistory`** (`GET /api/market/history/:ticker` e o fallback do
+  Ibovespa no `/api/benchmarks`): janela de 92 dias (`HISTORY_WINDOW_DAYS`, o
+  `range=3mo`). Lê `market_daily` (`^…` → `index_daily`). **Banco suficiente**
+  (`coversHistoryWindow`, irmã do `coversWindow` do `insights-core`), contando SÓ
+  pontos anteriores a hoje (a linha provisória de hoje do `/list` não prova nada
+  sobre o passado — achado do revisor: "início + hoje" cobria e o 5D do web
+  pegava semanas): um ponto até `from + 7`; um no último pregão conhecido antes
+  de hoje (`readLastTradeDate`; sem `market_daily`, folga de 5 dias); nenhum
+  intervalo entre pontos consecutivos maior que **7 dias corridos**
+  (`HISTORY_MAX_GAP_DAYS`, vale sempre); e, com o calendário de pregões de
+  `index_daily` (`listIndexTradeDates`), faltando no máximo **2 pregões** dele
+  entre o 1º ponto e ontem (`HISTORY_MAX_MISSING_TRADE_DATES`: dia sem negócio ou
+  falha pontual) — série semanal ou com buraco de semanas vai à brapi → serve do
+  banco, 0 requisição. Senão,
+  `deps.fetchHistory` (a rota injeta `fetchDailyBars(t, { range: '3mo', priority:
+  'history' })`): grava os pregões DEFINITIVOS em `market_daily`
+  (`source='history'`; provisório não, porque o `/list` nunca mais o atualizaria)
+  ou, no índice, como a coleta grava (hoje provisório), e **mescla**: definitivo
+  do banco ganha, a brapi preenche o resto. A 2ª visita sai do banco.
+- **Ilíquido / recém-listado** nunca cobre a janela: memória do processo
+  "a rota já buscou este ticker hoje" GUARDA a resposta mesclada e a serve no
+  resto do dia, sem ler o banco (reiniciar custa 1 busca). Guardar a resposta, e
+  não só o dia, cobre o recém-listado cujo único candle (o provisório de hoje)
+  não é gravado — senão a 2ª visita voltaria sem pontos. Chamadas concorrentes
+  do mesmo ticker compartilham a execução.
+- **Brapi falhou**: com algo no banco → `db-fallback` (a rota de gráfico serve
+  200; a de benchmarks recusa e devolve `null`, que é série possivelmente
+  defasada); sem nada → `not-found` (400/404 dela, por duck typing do `status`) ou
+  `unavailable` (502).
+- **Contrato `TickerHistory` inalterado**: `name` do `market_tickers` (fallback
+  brapi); do banco, `price`/`changePercent` do ponto mais recente (variação
+  calculada sobre o anterior quando não há `change_pct`, ex. índice) e
+  `fetchedAt` = `captured_at` desse ponto.
+- **Cota das rotas**: cada ida cobrada soma 1 em `brapi_usage` com `kind='chart'`.
+  **Fora do teto do job**: `readBrapiUsage.monthTotal` só soma `index`/
+  `priority`/`universe`; o `chart` vem em `chartMonth`. A tela nunca é barrada
+  pelo teto (é a experiência do usuário) e não come os 20% reservados ao job.
+- **`mergeSnapshotCloses`** (card "Preço por ação", `GET /api/snapshots`): um
+  ponto por dia — `market_daily` definitivo > `quote_snapshots` > `market_daily`
+  provisório. Ponto de `market_daily` vira `QuoteSnapshot` com `id` negativo e
+  `captured_at` `YYYY-MM-DD 18:00:00` (definitivo) ou na hora BRT da captura
+  (provisório) — o web data por `captured_at.slice(0, 10)`. A rota lê as duas
+  fontes; este core não importa o `portfolio-core`.
+- **`readLatestMarketQuotes`** ("Mercado hoje" com a brapi fora e sem cache em
+  memória): último pregão de `asset_type='stock'` **com linha `source='list'`**
+  (um dia só com linhas `history` gravadas pela rota do gráfico — poucos
+  tickers, sem `market_cap` — não vira a base), nome/setor do catálogo,
+  `asOf` = maior `captured_at`. A rota devolve só o ranking agregado (top 5).
+- **Períodos > 3 meses no gráfico**: fora (o banco ainda não tem); candidata no
+  BACKLOG.
 
 ## Lock e concorrência
 
@@ -219,8 +286,8 @@ market_tickers(ticker PK, name, sector, subsector, asset_type, sub_type, updated
 index_daily(symbol, trade_date, close, source, is_final, captured_at,
   PRIMARY KEY (symbol, trade_date))           -- escrita/leitura desde a T-125b1
 job_locks(name PK, holder, expires_at)
-brapi_usage(usage_date, kind CHECK IN ('index','priority','universe'), requests,
-  PRIMARY KEY (usage_date, kind))             -- T-125b2
+brapi_usage(usage_date, kind CHECK IN ('index','priority','universe','chart'),
+  requests, PRIMARY KEY (usage_date, kind))   -- T-125b2; 'chart' na T-125c
 market_backfill_attempts(ticker PK, last_attempt_date, last_status CHECK IN
   ('ok','empty','error'), consecutive_failures, checked_through)   -- T-125b2
 ```
@@ -249,6 +316,9 @@ src/
 ├── readDailyWindow.ts / readMarketTickerTypes.ts / readBackfillAttempts.ts / recordBackfillAttempt.ts
 ├── readBrapiUsage.ts / addBrapiUsage.ts  # contador de cota em brapi_usage
 ├── readLastTradeDate.ts  # MAX(trade_date) — o fim da cobertura do /api/benchmarks
+├── loadTickerHistory.ts  # gráfico: banco primeiro, brapi + gravação + contagem (T-125c)
+├── storeFetchedHistory.ts / readTickerDaily.ts / readMarketTicker.ts / readLatestMarketQuotes.ts
+├── coversHistoryWindow.ts / historyFromRows.ts / mergeHistoryPoints.ts / mergeSnapshotCloses.ts  # PUROS
 ├── isFinalTradeDate.ts / isClockLagging.ts / toBrtParts.ts / toIsoDate.ts  # PUROS
 ├── chunk.ts / emptyReport.ts / errorMessage.ts / types.ts
 └── index.ts

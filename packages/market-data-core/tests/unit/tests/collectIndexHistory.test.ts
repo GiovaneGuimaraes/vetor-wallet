@@ -54,6 +54,30 @@ describe('collectIndexHistory', () => {
     expect(calls[0].values).toEqual(['^BVSP', '2026-10-21', '2026-12-05']);
   });
 
+  it('T-125c: feriado/relógio falho — a busca da fase não escreveu nada; a retentativa não busca de novo', async () => {
+    // Tudo já definitivo, a brapi sem candle de hoje e relógio falho (lastTradeDate null):
+    // o banco não mostra que a fase já buscou, e o gatilho retenta a cada 5 min.
+    const { query } = makeTestQuery([
+      { rows: [row('2026-12-04', 1)] },
+      { rows: [row('2026-12-04', 1)] },
+      { rows: [row('2026-12-04', 1)] },
+    ]);
+    const fetchIndexHistory = jest.fn(async () => [bar('2026-12-04', 1)]);
+    const run = (now: Date) =>
+      collectIndexHistory({ query, deps: { fetchIndexHistory }, now, lastTradeDate: null });
+
+    expect(await run(MONDAY_14H)).toMatchObject({ status: 'collected', charged: 1, inserted: 0 });
+    expect(await run(new Date(MONDAY_14H.getTime() + 5 * 60_000))).toMatchObject({
+      status: 'skipped',
+      reason: 'up-to-date',
+      requestsWithToken: 0,
+    });
+    expect(fetchIndexHistory).toHaveBeenCalledTimes(1);
+    // Fase nova (depois de 18:15) → 1 busca nova.
+    expect(await run(MONDAY_19H)).toMatchObject({ status: 'collected', charged: 1 });
+    expect(fetchIndexHistory).toHaveBeenCalledTimes(2);
+  });
+
   it('já buscou NESTA fase (manhã, antes de 18:15) → up-to-date, mesmo com o dia provisório', async () => {
     const { query } = makeTestQuery([
       { rows: [row('2026-12-04', 1), row('2026-12-07', 0, '2026-12-07T13:30:00.000Z')] },
