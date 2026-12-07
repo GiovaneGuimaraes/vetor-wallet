@@ -54,7 +54,7 @@ describe('collectIndexHistory', () => {
     expect(calls[0].values).toEqual(['^BVSP', '2026-10-21', '2026-12-05']);
   });
 
-  it('já buscou hoje (linha gravada hoje BRT) → up-to-date, mesmo com o dia provisório', async () => {
+  it('já buscou NESTA fase (manhã, antes de 18:15) → up-to-date, mesmo com o dia provisório', async () => {
     const { query } = makeTestQuery([
       { rows: [row('2026-12-04', 1), row('2026-12-07', 0, '2026-12-07T13:30:00.000Z')] },
     ]);
@@ -63,11 +63,63 @@ describe('collectIndexHistory', () => {
     const report = await collectIndexHistory({
       query,
       deps: { fetchIndexHistory },
-      now: MONDAY_19H,
+      now: MONDAY_14H,
       lastTradeDate: '2026-12-07',
     });
 
     expect(report.reason).toBe('up-to-date');
+    expect(fetchIndexHistory).not.toHaveBeenCalled();
+  });
+
+  it('T-125b2: ponto provisório da manhã é REBUSCADO depois de 18:15 e vira definitivo', async () => {
+    const { query, calls } = makeTestQuery([
+      { rows: [row('2026-12-04', 1), row('2026-12-07', 0, '2026-12-07T13:30:00.000Z')] },
+      { rowCount: 1 },
+    ]);
+    const fetchIndexHistory = jest.fn(async () => [bar('2026-12-04', 1), bar('2026-12-07', 130)]);
+
+    const report = await collectIndexHistory({
+      query,
+      deps: { fetchIndexHistory },
+      now: MONDAY_19H,
+      lastTradeDate: '2026-12-07',
+    });
+
+    expect(report).toMatchObject({ status: 'collected', updated: 1, unchanged: 1 });
+    expect(calls[1].values).toEqual([
+      '^BVSP',
+      '2026-12-07',
+      130,
+      'history',
+      1,
+      MONDAY_19H.toISOString(),
+    ]);
+  });
+
+  it('T-125b2: já buscou depois de 18:15 → up-to-date (no máximo 2 buscas no dia)', async () => {
+    const { query } = makeTestQuery([{ rows: [row('2026-12-07', 0, '2026-12-07T21:20:00.000Z')] }]);
+    const fetchIndexHistory = jest.fn(async () => []);
+    const report = await collectIndexHistory({
+      query,
+      deps: { fetchIndexHistory },
+      now: MONDAY_19H,
+      lastTradeDate: '2026-12-07',
+    });
+    expect(report.reason).toBe('up-to-date');
+    expect(fetchIndexHistory).not.toHaveBeenCalled();
+  });
+
+  it('T-125b2: teto mensal esgotado → skipped/budget, sem requisição', async () => {
+    const { query } = makeTestQuery([{ rows: [] }]);
+    const fetchIndexHistory = jest.fn(async () => []);
+    const report = await collectIndexHistory({
+      query,
+      deps: { fetchIndexHistory },
+      now: MONDAY_14H,
+      lastTradeDate: '2026-12-07',
+      allowRequest: false,
+    });
+    expect(report).toMatchObject({ status: 'skipped', reason: 'budget', requestsWithToken: 0 });
     expect(fetchIndexHistory).not.toHaveBeenCalled();
   });
 

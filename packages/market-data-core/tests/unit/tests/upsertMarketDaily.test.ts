@@ -28,7 +28,7 @@ describe('upsertMarketDaily', () => {
     expect(affected).toBe(2);
     expect(calls).toHaveLength(1);
     expect(calls[0].text).toMatchInlineSnapshot(
-      `"INSERT INTO market_daily (trade_date, ticker, close, change_pct, volume, market_cap, asset_type, source, is_final, captured_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10), ($11, $12, $13, $14, $15, $16, $17, $18, $19, $20) ON CONFLICT (trade_date, ticker) DO UPDATE SET close = excluded.close, change_pct = excluded.change_pct, volume = excluded.volume, market_cap = excluded.market_cap, asset_type = excluded.asset_type, is_final = excluded.is_final, captured_at = excluded.captured_at WHERE market_daily.is_final = 0 AND market_daily.source = 'list'"`
+      `"INSERT INTO market_daily (trade_date, ticker, close, change_pct, volume, market_cap, asset_type, source, is_final, captured_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10), ($11, $12, $13, $14, $15, $16, $17, $18, $19, $20) ON CONFLICT (trade_date, ticker) DO UPDATE SET close = excluded.close, change_pct = COALESCE(excluded.change_pct, market_daily.change_pct), volume = COALESCE(excluded.volume, market_daily.volume), market_cap = COALESCE(excluded.market_cap, market_daily.market_cap), asset_type = COALESCE(excluded.asset_type, market_daily.asset_type), source = excluded.source, is_final = excluded.is_final, captured_at = excluded.captured_at WHERE market_daily.is_final = 0 AND market_daily.source = 'list'"`
     );
     expect(calls[0].values).toEqual([
       '2026-12-04',

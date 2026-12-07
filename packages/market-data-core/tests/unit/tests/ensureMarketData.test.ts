@@ -190,6 +190,49 @@ describe('ensureMarketData', () => {
     expect(err).toHaveBeenCalledWith(expect.stringContaining('index: brapi responded with 500'));
   });
 
+  it('T-125b2: erro ao ler o contador de cota → índice failed/error, hoje segue coletado', async () => {
+    const { query: base } = routedQuery();
+    const query = jest.fn(async (input: QueryConfig) => {
+      if (input.text.includes('FROM brapi_usage')) throw new Error('no such table: brapi_usage');
+      return (base as unknown as (i: QueryConfig) => Promise<unknown>)(input);
+    }) as unknown as Query;
+    const d: MarketDataDeps = { ...deps(), fetchIndexHistory: jest.fn(async () => []) };
+
+    const report = await ensureMarketData({ query, deps: d, now: () => SATURDAY_NOON });
+
+    expect(report).toMatchObject({
+      status: 'collected',
+      index: { status: 'failed', reason: 'error', error: 'no such table: brapi_usage' },
+      backfill: { status: 'skipped', reason: 'no-token' },
+    });
+    expect(d.fetchIndexHistory).not.toHaveBeenCalled();
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('backfill=skipped/no-token'));
+  });
+
+  it('T-125b2: backfill roda depois do índice, no lock; falha dele só vai ao relatório e ao log', async () => {
+    const { query: base, texts } = routedQuery();
+    const query = jest.fn(async (input: QueryConfig) => {
+      if (input.text.includes('FROM index_daily')) throw new Error('disk I/O error');
+      return (base as unknown as (i: QueryConfig) => Promise<unknown>)(input);
+    }) as unknown as Query;
+    const d: MarketDataDeps = { ...deps(), fetchTickerHistory: jest.fn(async () => []) };
+
+    const report = await ensureMarketData({
+      query,
+      deps: d,
+      now: () => SATURDAY_NOON,
+      priorityTickers: ['PETR4'],
+    });
+
+    expect(report).toMatchObject({
+      status: 'collected',
+      backfill: { status: 'failed', reason: 'error', error: 'disk I/O error' },
+      requestsWithToken: 0,
+    });
+    expect(texts[texts.length - 1]).toContain('DELETE FROM job_locks');
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('— backfill: disk I/O error'));
+  });
+
   it('sem token o índice é pulado sem barulho; lock ocupado → índice not-run', async () => {
     const free = await ensureMarketData({
       query: routedQuery().query,

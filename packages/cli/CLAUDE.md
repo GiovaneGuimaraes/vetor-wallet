@@ -42,8 +42,17 @@ pnpm --filter vetor-wallet-cli pluggy:sync --dry-run
 ### Dados de mercado (T-125a)
 
 ```bash
-pnpm --filter vetor-wallet-cli market:collect
+pnpm --filter vetor-wallet-cli market:collect [--no-backfill] [--budget=N]
 ```
+
+**Backfill (T-125b2)**: com `BRAPI_TOKEN`, depois de hoje e do índice preenche
+os últimos 15 dias de `market_daily` (tickers em carteira sempre — via
+`resolveActiveTickers`, por isso o `portfolio-core` virou dependência; o universo
+por liquidez, dentro do orçamento `MARKET_BACKFILL_*`). `--no-backfill` só faz
+hoje + índice; `--budget=N` sobrescreve o orçamento do universo NESTA execução (o
+diário e o teto mensal continuam valendo). O relatório traz `backfill` com
+requisições por tipo, pendentes e orçamento restante. Regras no
+`packages/market-data-core/CLAUDE.md`.
 
 Roda `ensureMarketData` (`market-data-core`) no `DATABASE_URL` e imprime o
 relatório JSON. `/quote/list` e `/quote/PETR4` vão sem token (não gastam cota).
@@ -138,7 +147,8 @@ decidir o mapeamento para o `fixed-income-core`.
 | Variável | Exemplo | Obrigatório |
 |---|---|---|
 | `DATABASE_URL` | `file:../rest-api/data/wallet.db` | **Sim** |
-| `BRAPI_TOKEN` | — | Não (limite maior com token) |
+| `BRAPI_TOKEN` | — | Não (limite maior com token; índice e backfill do `market:collect` só com ele) |
+| `MARKET_BACKFILL_RUN_BUDGET` / `_DAILY_BUDGET` / `_MONTHLY_CAP` | `40` / `100` / `3000` | Não — orçamento de cota do backfill (T-125b2) |
 | `PLUGGY_CLIENT_ID` | — | Só para `pluggy:sync` / `pluggy:investments` |
 | `PLUGGY_CLIENT_SECRET` | — | Só para `pluggy:sync` / `pluggy:investments` |
 | `PLUGGY_ITEM_ID` | — | Não — só bootstrap do `pluggy:link` (T-089a) |

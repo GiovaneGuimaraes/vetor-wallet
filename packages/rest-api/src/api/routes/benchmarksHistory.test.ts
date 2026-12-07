@@ -181,4 +181,47 @@ describe('GET /api/benchmarks/history (T-068)', () => {
     expect(ibov[ibov.length - 1]).toEqual({ date: res.body.period.to, value: 100_000 });
     expect(ibov.every((p, i) => i === 0 || p.date > ibov[i - 1].date)).toBe(true);
   });
+
+  it('T-125b2: fim defasado (índice parado antes do último pregão conhecido) → vai à brapi', async () => {
+    const { db } = await import('@vetor-wallet/db');
+    // O índice para há 3 dias (dentro da antiga folga de 5), mas o app conhece
+    // um pregão de ontem em market_daily: o fim está defasado.
+    await db.execute(`DELETE FROM index_daily`);
+    for (let d = -40; d <= -3; d++) {
+      await db.execute({
+        sql: `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at)
+              VALUES ('^BVSP', ?, 100, 'history', 1, '2026-12-01T00:00:00.000Z')`,
+        args: [brtDate(d)],
+      });
+    }
+    await db.execute({
+      sql: `INSERT INTO market_daily VALUES (?, 'PETR4', 30, 0, 1, NULL, 'stock', 'list', 1, 'x')`,
+      args: [brtDate(-1)],
+    });
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('bcb.gov.br')) return new Response('[]', { status: 200 });
+      return new Response('boom', { status: 500 });
+    });
+    const { fetchDailyBars } = await import('@vetor-wallet/brapi-core');
+    vi.mocked(fetchDailyBars).mockClear();
+
+    const res = await agent.get('/api/benchmarks/history?days=30');
+
+    expect(res.status).toBe(200);
+    expect(fetchDailyBars).toHaveBeenCalledWith('^BVSP', { range: '3mo', priority: 'history' });
+    expect(res.body.ibovespa).toBeNull(); // brapi fora → null honesto, não série defasada
+
+    // Com o índice em dia (ponto no último pregão conhecido) volta a ser servido do banco.
+    await db.execute({
+      sql: `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at)
+            VALUES ('^BVSP', ?, 101, 'history', 1, '2026-12-01T00:00:00.000Z')`,
+      args: [brtDate(-1)],
+    });
+    vi.mocked(fetchDailyBars).mockClear();
+    const ok = await agent.get('/api/benchmarks/history?days=30');
+    expect(fetchDailyBars).not.toHaveBeenCalled();
+    expect(ok.body.ibovespa).not.toBeNull();
+    await db.execute(`DELETE FROM market_daily`);
+  });
 });

@@ -1,5 +1,6 @@
 import type { Query } from '@vetor-wallet/query';
 import type { DailyBar } from '@vetor-wallet/shared';
+import { brtPhase } from './brtPhase';
 import { emptyIndexReport } from './emptyReport';
 import { errorMessage } from './errorMessage';
 import { isFinalTradeDate } from './isFinalTradeDate';
@@ -18,7 +19,6 @@ export const IBOVESPA_SYMBOL = '^BVSP';
  */
 const LOOKBACK_DAYS = 45;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 export interface CollectIndexHistoryParams {
   query: Query;
@@ -30,21 +30,26 @@ export interface CollectIndexHistoryParams {
    */
   lastTradeDate: string | null;
   symbol?: string;
+  /** `false` = o teto mensal de cota acabou → `skipped/budget` sem requisição (T-125b2). */
+  allowRequest?: boolean;
 }
 
 /**
  * Coleta o histórico de 1 mês do Ibovespa em `index_daily` (T-125b1). A série
  * de pregões do `^BVSP` é o CALENDÁRIO de pregões que o backfill (onda 2b) usa.
  *
- * **Cota — no máximo 1 busca por dia BRT.** Pula (`skipped/up-to-date`, sem
- * requisição) quando:
+ * **Cota — no máximo 1 busca por FASE do dia BRT (≈2/dia, T-125b2).** Pula
+ * (`skipped/up-to-date`, sem requisição) quando:
  * - já existe linha DEFINITIVA no último pregão que o relógio aponta
  *   (`lastTradeDate`) — nada que a busca traria é novo; ou
- * - alguma linha do índice foi gravada HOJE (BRT) — a busca de hoje já rodou;
- *   o ponto de hoje fica provisório até a busca de amanhã torná-lo definitivo
- *   (dia < hoje é definitivo). Limite aceito: se a busca de hoje não escreveu
- *   nada (tudo já definitivo e a brapi ainda sem o candle de hoje), a próxima
- *   coleta do dia busca de novo.
+ * - alguma linha do índice foi gravada nesta fase (`brtPhase`: antes ou
+ *   depois de 18:15 BRT) — a busca da fase já rodou. Assim o ponto provisório
+ *   de hoje gravado de manhã é REBUSCADO depois do fechamento e vira
+ *   definitivo no mesmo dia (antes da T-125b2 ficava com o preço da 1ª coleta
+ *   até o dia seguinte). Limite aceito: se a busca não escreveu nada (tudo já
+ *   definitivo e a brapi ainda sem o candle de hoje), a próxima coleta da
+ *   fase busca de novo.
+ * - Teto mensal esgotado (`allowRequest: false`) → `skipped/budget`.
  *
  * **Escrita**: dia < hoje BRT é definitivo; hoje, só a partir de 18:15 BRT
  * (`isFinalTradeDate`). Ponto no futuro é descartado. Não existe → insere;
@@ -55,7 +60,7 @@ export interface CollectIndexHistoryParams {
  * `skipped/no-token`. Erro da brapi ou do banco → `failed/error`; nunca lança.
  */
 export async function collectIndexHistory(params: CollectIndexHistoryParams): Promise<IndexReport> {
-  const { query, deps, now, lastTradeDate, symbol = IBOVESPA_SYMBOL } = params;
+  const { query, deps, now, lastTradeDate, symbol = IBOVESPA_SYMBOL, allowRequest = true } = params;
   const report = emptyIndexReport(symbol);
   if (!deps.fetchIndexHistory) return { ...report, reason: 'no-token' };
 
@@ -63,14 +68,13 @@ export async function collectIndexHistory(params: CollectIndexHistoryParams): Pr
     const today = toBrtParts(now).date;
     const from = toBrtParts(new Date(now.getTime() - LOOKBACK_DAYS * DAY_MS)).date;
     const existing = await readIndexDaily({ query, symbol, from, to: today });
-    // Início de hoje em Brasília, em UTC (captured_at é ISO UTC).
-    const startOfTodayUtc = new Date(Date.parse(`${today}T00:00:00Z`) + BRT_OFFSET_MS);
-    const fetchedToday = existing.some(
-      (r) => Date.parse(r.capturedAt) >= startOfTodayUtc.getTime()
-    );
+    // Início da fase atual (00:00 ou 18:15 BRT) — `captured_at` é ISO UTC.
+    const phaseStart = brtPhase(now).startsAt.getTime();
+    const fetchedThisPhase = existing.some((r) => Date.parse(r.capturedAt) >= phaseStart);
     const lastIsFinal =
       lastTradeDate !== null && existing.some((r) => r.tradeDate === lastTradeDate && r.isFinal);
-    if (fetchedToday || lastIsFinal) return { ...report, reason: 'up-to-date' };
+    if (fetchedThisPhase || lastIsFinal) return { ...report, reason: 'up-to-date' };
+    if (!allowRequest) return { ...report, reason: 'budget' };
 
     report.requestsWithToken = 1;
     const bars: DailyBar[] = await deps.fetchIndexHistory(symbol);

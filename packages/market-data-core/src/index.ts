@@ -26,7 +26,22 @@ export type { UpsertMarketTickersParams } from './upsertMarketTickers';
 export { readExistingDaily } from './readExistingDaily';
 export type { ReadExistingDailyParams } from './readExistingDaily';
 export { WRITE_BATCH_SIZE } from './chunk';
+export { backfillMarketData, BACKFILL_WINDOW_DAYS } from './backfillMarketData';
+export type { BackfillMarketDataParams } from './backfillMarketData';
+export { backfillBudgetFromEnv, DEFAULT_BACKFILL_BUDGET } from './backfillBudgetFromEnv';
+export { canAttemptBackfill, BACKFILL_EMPTY_RETRY_DAYS } from './canAttemptBackfill';
+export { historyBarsToRows } from './historyBarsToRows';
+export { brtPhase } from './brtPhase';
+export type { BrtPhase, BrtPhaseInfo } from './brtPhase';
+export { readBrapiUsage } from './readBrapiUsage';
+export type { BrapiUsageSnapshot } from './readBrapiUsage';
+export { addBrapiUsage } from './addBrapiUsage';
+export type { BrapiUsageKind } from './addBrapiUsage';
+export { readLastTradeDate } from './readLastTradeDate';
 export type {
+  BackfillAttempt,
+  BackfillReport,
+  MarketBackfillBudget,
   MarketDataDeps,
   MarketDataReport,
   MarketDailyRow,

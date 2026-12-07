@@ -100,6 +100,44 @@ describe('fetchDailyBars', () => {
   });
 });
 
+describe('coalescência respeita a prioridade (T-125b2)', () => {
+  it('backfill na fila NÃO rebaixa o pedido da tela: history passa à frente com requisição própria', async () => {
+    const order: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ok(body('^BVSP')))
+    );
+    let release!: () => void;
+    const blocker = enqueueBrapi(() => new Promise<void>((r) => (release = r)));
+
+    const backfill = fetchDailyBars('^BVSP', { range: '1mo', priority: 'backfill' }).then(() =>
+      order.push('backfill')
+    );
+    const other = enqueueBrapi(async () => void order.push('history-other'), 'history');
+    const screen = fetchDailyBars('^BVSP', { range: '1mo', priority: 'history' }).then(() =>
+      order.push('screen')
+    );
+    await flush();
+    release();
+    await Promise.all([blocker, backfill, other, screen]);
+
+    // A tela entrou na fila `history` (depois do outro history), antes do backfill.
+    expect(order).toEqual(['history-other', 'screen', 'backfill']);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('backfill reaproveita a requisição de prioridade maior já pendente', async () => {
+    const f = vi.fn(async () => ok(body('^BVSP')));
+    vi.stubGlobal('fetch', f);
+    const [a, b] = await Promise.all([
+      fetchDailyBars('^BVSP', { range: '1mo', priority: 'history' }),
+      fetchDailyBars('^BVSP', { range: '1mo', priority: 'backfill' }),
+    ]);
+    expect(a).toBe(b);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('fila com 3 prioridades', () => {
   it('quote antes de history antes de backfill, qualquer que seja a ordem de chegada', async () => {
     const order: string[] = [];

@@ -24,14 +24,14 @@ negócio, veja [`MODULES.md`](./MODULES.md).
 | **portfolio-core** | Core | Portfolio | Posição, preço médio, carteira única, histórico, snapshots (gatilho no boot) | ✅ existe (T-099c), formato-alvo pela metade (T-104, fatia 1/2) |
 | **operations-core** | Core | Portfolio | CRUD de `operations` + leitura de `wallets` (o SQL que estava nas rotas) | ✅ existe (T-104) |
 | **alerts-core** | Core | Portfolio | CRUD de `alert_rules` (o SQL que estava na rota `/api/alerts`) | ✅ existe (T-104) |
-| **brapi-core** | Integration | Portfolio | Client HTTP da brapi.dev (cotações, tickers; universo paginado e relógio do pregão para o `market-data-core`, T-125a; histórico com volume `fetchDailyBars` e fila com prioridade `backfill`, T-125b1) | ✅ existe (T-098) |
+| **brapi-core** | Integration | Portfolio | Client HTTP da brapi.dev (cotações, tickers; universo paginado e relógio do pregão para o `market-data-core`, T-125a; histórico com volume `fetchDailyBars` e fila com prioridade `backfill`, T-125b1; coalescência que não rebaixa prioridade, T-125b2) | ✅ existe (T-098) |
 | **postgresdb** | Infra | — | Schema do Postgres (modelos + `sync`); não atende request | ✅ existe (T-112) |
 | **query** | Infra | — | `query({text,values})` com backend pg (fase 1) e Lambda (fase 3) — roteiro de troca `db`→`query` por package em `docs/multi-agent/plano-migracao-aws.md` §5.4 passo 5 | ✅ existe (T-112) |
 | **income-core** | Core | Income | CRUD de fontes fixas e lançamentos avulsos (T-110d) | ✅ existe (T-110d) |
 | **expenses-core** | Core | Expenses | Recorrência lazy + CRUD de despesa fixa + CRUD de lançamento variável (`expense_entries`, T-104) (a normalização de categoria é chamada aqui, mas mora em `validation-core`, T-099a) | ✅ existe (T-099b), formato-alvo na T-110c |
 | **savings-core** | Core | Savings | Saldo da poupança em centavos + CRUD de `savings_entries` (metas saíram na T-091b1) | ✅ existe (T-099b), formato-alvo na T-110a |
 | **fixed-income-core** | Core | FixedIncome | CRUD de `fixed_income_positions` + resumo aplicado × atual (Renda Fixa manual; não estima rendimento) | ✅ existe (T-091c/d, fatia c1) |
-| **market-data-core** | Core | MarketData | Universo do `/quote/list` por dia de pregão em `market_daily` + catálogo `market_tickers` + Ibovespa em `index_daily` (calendário de pregões, T-125b1) + lock `job_locks` (coleta `ensureMarketData`; brapi injetada) | ✅ existe (T-125a) |
+| **market-data-core** | Core | MarketData | Universo do `/quote/list` por dia de pregão em `market_daily` + catálogo `market_tickers` + Ibovespa em `index_daily` (calendário de pregões, T-125b1) + lock `job_locks` (coleta `ensureMarketData`; brapi injetada) + backfill de 15 dias com orçamento (`brapi_usage`, `market_backfill_attempts`, T-125b2) | ✅ existe (T-125a) |
 | **subscription-core** | Core | Subscriptions | Datas, ativação idempotente, gating + provider AbacatePay | ✅ existe (T-103) |
 | **insights-core** | Core | Insights | Benchmarks CDI/Ibovespa | ✅ existe (T-099c) |
 | **bank-import-core** | Core | BankImport | Parser OFX, dedupe por `external_id` | ✅ existe (T-099c) |

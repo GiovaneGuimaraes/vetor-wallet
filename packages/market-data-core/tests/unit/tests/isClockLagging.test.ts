@@ -24,6 +24,13 @@ describe('isClockLagging', () => {
     expect(isClockLagging('2026-12-04', new Date('2026-12-06T15:00:00Z'))).toBe(false);
   });
 
+  it('T-125b2: FERIADO em dia útil (Natal, sexta) com relógio na véspera → atrasado o dia inteiro', () => {
+    // Sem lista de feriados: o dia é pulado — o backfill fecha a véspera com histórico.
+    expect(isClockLagging('2026-12-24', new Date('2026-12-25T13:30:00Z'))).toBe(true);
+    expect(isClockLagging('2026-12-24', new Date('2026-12-26T02:00:00Z'))).toBe(true); // 23:00 BRT
+    expect(isClockLagging('2026-12-24', new Date('2026-12-25T12:00:00Z'))).toBe(false); // 09:00
+  });
+
   it('sexta 22:00 BRT (sábado em UTC) com relógio na sexta → não', () => {
     expect(isClockLagging('2026-12-04', new Date('2026-12-05T01:00:00Z'))).toBe(false);
   });

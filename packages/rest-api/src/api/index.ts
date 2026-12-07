@@ -29,8 +29,18 @@ import { errorHandler } from './middleware/errorHandler';
 import { requestLogger } from './middleware/requestLogger';
 import { catchUpIfNeeded } from '@vetor-wallet/portfolio-core';
 import { createSqliteQuery } from '@vetor-wallet/query';
+import { createMarketDataTrigger } from './middleware/marketDataTrigger';
+import { runMarketDataCollection } from './marketData';
 
 const app = express();
+
+// T-125b2 — coleta de dados de mercado SEM cron: no boot e na 1ª requisição
+// autenticada de cada fase do dia BRT (antes/depois de 18:15). Na fase pós-
+// fechamento dispara também o snapshot da carteira (`catchUpIfNeeded`).
+const marketDataTrigger = createMarketDataTrigger({
+  collect: runMarketDataCollection,
+  catchUp: () => catchUpIfNeeded({ query: createSqliteQuery(db) }),
+});
 
 const allowedOrigin = process.env.ALLOWED_ORIGIN ?? 'http://localhost:5173';
 
@@ -60,6 +70,8 @@ app.use(
     },
   })
 );
+// Depois da sessão: só requisição com `userId` dispara; nunca atrasa a resposta.
+app.use(marketDataTrigger.middleware);
 
 app.use('/api/auth', authRouter);
 app.use('/api/tickers', tickersRouter);
@@ -112,9 +124,13 @@ initDb()
     // T-104 (fatia 2/2): o client é injetado aqui — o `portfolio-core` não abre
     // conexão própria. Desde a T-114 é `query` (o `db` atrás do adaptador
     // `createSqliteQuery`), como nas rotas.
-    catchUpIfNeeded({ query: createSqliteQuery(db) }).catch((err) => {
-      console.error('[snapshots] Catch-up on startup failed (server continues):', err);
-    });
+    //
+    // T-125b2: o catch-up de boot agora sai pelo gatilho de mercado, que o
+    // dispara na fase pós-fechamento (≥ 18:15 BRT) — antes disso a própria
+    // guarda do `catchUpIfNeeded` já retornava sem fazer nada, então o efeito é
+    // o mesmo. O gatilho também dispara a coleta de mercado (hoje + Ibovespa +
+    // backfill), em segundo plano: nunca bloqueia o listen nem derruba o processo.
+    marketDataTrigger.fireIfNewPhase();
 
     // T-109b (2026-09-20): o agendador in-process de 30min da T-061 foi
     // REMOVIDO — era o último cron vivo no app, e ele renasce como EventBridge

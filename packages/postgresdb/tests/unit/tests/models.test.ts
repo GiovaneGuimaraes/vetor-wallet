@@ -26,8 +26,8 @@ function attrs(model: { getAttributes(): unknown }): Attrs {
 }
 
 describe('schema do Postgres', () => {
-  it('modela as 26 tabelas vivas', () => {
-    expect(Object.keys(models)).toHaveLength(26);
+  it('modela as 28 tabelas vivas', () => {
+    expect(Object.keys(models)).toHaveLength(28);
   });
 
   it('cada modelo aponta para a tabela com o nome que o SQLite já usa', () => {
@@ -58,6 +58,8 @@ describe('schema do Postgres', () => {
       MarketTicker: 'market_tickers',
       IndexDaily: 'index_daily',
       JobLock: 'job_locks',
+      BrapiUsage: 'brapi_usage',
+      MarketBackfillAttempt: 'market_backfill_attempts',
     };
     for (const [nome, tabela] of Object.entries(esperado)) {
       expect(models[nome as keyof typeof models].getTableName()).toBe(tabela);

@@ -464,6 +464,22 @@ CREATE TABLE IF NOT EXISTS index_daily (
 CREATE TABLE IF NOT EXISTS job_locks (
   name TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at TEXT NOT NULL
 );
+-- Backfill de 15 dias (T-125b2, dono: market-data-core). Também GLOBAIS.
+-- Requisições COM token da coleta por dia BRT e tipo: o teto mensal e o
+-- orçamento diário leem daqui; +1 por requisição feita (inclusive falha).
+CREATE TABLE IF NOT EXISTS brapi_usage (
+  usage_date TEXT NOT NULL,                  -- YYYY-MM-DD (BRT)
+  kind TEXT NOT NULL CHECK(kind IN ('index','priority','universe')),
+  requests INTEGER NOT NULL,
+  PRIMARY KEY (usage_date, kind)
+);
+-- Última tentativa por ticker: não repete no mesmo dia; 'empty' (404/vazio)
+-- espera 7 dias; checked_through = último candle que um 'ok' conferiu.
+CREATE TABLE IF NOT EXISTS market_backfill_attempts (
+  ticker TEXT PRIMARY KEY, last_attempt_date TEXT NOT NULL,
+  last_status TEXT NOT NULL CHECK(last_status IN ('ok','empty','error')),
+  consecutive_failures INTEGER NOT NULL, checked_through TEXT
+);
 ```
 
 Driver: `@libsql/client` (libsql/SQLite). Sem ORM; queries são SQL puro.
