@@ -127,6 +127,9 @@ Na T-099c (Ciclo 19) saiu o resto, esvaziando `services/`:
   saiu da chamada direta do boot (antes de 18:15 a guarda dele já retornava sem
   fazer nada — mesmo efeito). Fire-and-forget: nunca atrasa a resposta, erro
   (até síncrono) vira log `market-data.trigger.failed`. Sem `setInterval`.
+  A chave de fase é gravada ANTES de a coleta rodar: uma coleta que sai
+  `skipped/locked` (CLI segurando o lock) ou falha só é tentada de novo na
+  próxima fase — aceito, para nunca repetir disparo a cada request.
 - `@vetor-wallet/auth-core` (de `api/auth/service.ts`) — credenciais, perfil e
   papéis. `auth/middleware.ts` e `auth/router.ts` **ficam aqui** (são Express) e
   importam do package; os testes que sobem app Express (`middleware.test.ts`,

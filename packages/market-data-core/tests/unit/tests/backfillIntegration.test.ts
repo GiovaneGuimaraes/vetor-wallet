@@ -154,6 +154,102 @@ describe('backfill dos últimos 15 dias contra o SQLite real (T-125b2)', () => {
     expect(await readLastTradeDate({ query, before: '2026-12-07' })).toBe('2026-12-04');
   });
 
+  it('ajuste do revisor: fechar provisório de /list preserva market_cap (e volume/variação ausentes)', async () => {
+    await seedCalendar(PAST);
+    await execute(
+      `INSERT INTO market_daily VALUES ('2026-12-03','PETR4',55,0.7,900,123456,'stock','list',0,'x')`
+    );
+    // 1º candle da resposta é 12-03, sem anterior (change_pct NULL) e sem volume.
+    const fetchTickerHistory = jest.fn(async () => [
+      { date: '2026-12-03', close: 40, volume: null },
+      { date: '2026-12-04', close: 41, volume: 10 },
+    ]);
+    await backfillMarketData({
+      query,
+      deps: { fetchTickerHistory },
+      now: MONDAY_14H,
+      priorityTickers: ['PETR4'],
+    });
+    expect(
+      await execute(
+        `SELECT trade_date, close, change_pct, volume, market_cap, asset_type, source, is_final
+         FROM market_daily WHERE ticker = 'PETR4' ORDER BY trade_date`
+      )
+    ).toEqual([
+      {
+        trade_date: '2026-12-03',
+        close: 40,
+        change_pct: 0.7,
+        volume: 900,
+        market_cap: 123456,
+        asset_type: 'stock',
+        source: 'history',
+        is_final: 1,
+      },
+      {
+        trade_date: '2026-12-04',
+        close: 41,
+        change_pct: 2.5,
+        volume: 10,
+        market_cap: null,
+        asset_type: null,
+        source: 'history',
+        is_final: 1,
+      },
+    ]);
+  });
+
+  it('ajuste do revisor: 401 PARA o laço — sem tentativa registrada, o resto fica pendente', async () => {
+    await seedCalendar(['2026-12-04', '2026-12-07']);
+    await seedTicker('AAAA3', 5);
+    const fetchTickerHistory = jest.fn(async () => {
+      throw Object.assign(new Error('brapi responded with 401 for BBAS3'), { status: 401 });
+    });
+
+    const r = await backfillMarketData({
+      query,
+      deps: { fetchTickerHistory },
+      now: MONDAY_14H,
+      priorityTickers: ['BBAS3', 'ITUB4'],
+    });
+
+    expect(fetchTickerHistory).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({
+      stopped: 'unauthorized',
+      requests: { priority: 1, universe: 0 },
+      errors: 1,
+      pendingPriority: 1,
+      pendingUniverse: 1,
+    });
+    expect(await execute('SELECT * FROM market_backfill_attempts')).toEqual([]);
+    expect(await usage()).toEqual([{ usage_date: '2026-12-07', kind: 'priority', requests: 1 }]);
+  });
+
+  it('ajuste do revisor: 429 no universo para na hora; erro comum (500) não para', async () => {
+    await seedCalendar(['2026-12-04', '2026-12-07']);
+    await seedTicker('AAAA3', 3);
+    await seedTicker('BBBB3', 2);
+    await seedTicker('CCCC3', 1);
+    const fetchTickerHistory = jest.fn(async (t: string): Promise<DailyBar[]> => {
+      const status = t === 'AAAA3' ? 500 : 429;
+      throw Object.assign(new Error(`brapi responded with ${status}`), { status });
+    });
+
+    const r = await backfillMarketData({ query, deps: { fetchTickerHistory }, now: MONDAY_14H });
+
+    expect(fetchTickerHistory.mock.calls.map((c) => c[0])).toEqual(['AAAA3', 'BBBB3']);
+    expect(r).toMatchObject({
+      stopped: 'rate-limited',
+      requests: { universe: 2 },
+      errors: 2,
+      pendingUniverse: 1,
+      remaining: { run: 38, daily: 98 },
+    });
+    expect(
+      await execute('SELECT ticker, last_status FROM market_backfill_attempts ORDER BY ticker')
+    ).toEqual([{ ticker: 'AAAA3', last_status: 'error' }]);
+  });
+
   it('pregão sem candle até o checked_through não é lacuna (ticker que não negociou)', async () => {
     await seedCalendar(PAST);
     const missing = PAST.filter((d) => d !== '2026-11-25');

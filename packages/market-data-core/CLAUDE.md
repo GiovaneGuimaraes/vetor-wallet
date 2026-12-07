@@ -124,7 +124,7 @@ por dia. O índice também respeita o teto mensal (`skipped/budget`).
 `backfillMarketData`, no mesmo lock, depois de hoje e do índice:
 
 - **Janela e calendário**: pregões do Ibovespa (`index_daily`) em `[hoje − 15,
-  hoje]`, só os já DEFINITIVOS (`isFinalTradeDate`): o backfill nunca grava preço
+hoje]`, só os já DEFINITIVOS (`isFinalTradeDate`): o backfill nunca grava preço
   intradiário. Sem calendário (sem token, índice nunca coletado) →
   `skipped/no-calendar`.
 - **Lacuna**: pregão da janela sem linha em `market_daily`, ou com linha
@@ -136,7 +136,7 @@ por dia. O índice também respeita o teto mensal (`skipped/budget`).
   CHAMADOR com `resolveActiveTickers` — este core não importa o `portfolio-core`).
   Todo prioritário com lacuna é buscado; só o teto mensal os segura.
 - **Universo** = `market_tickers` com lacuna, ordenado por liquidez (`close ×
-  volume` da linha mais recente DENTRO da janela; sem linha = 0; empate por
+volume` da linha mais recente DENTRO da janela; sem linha = 0; empate por
   ticker). Sem prioridade para ação sobre fundo/BDR — a liquidez já ordena.
   Buscados até `min(orçamento da execução, sobra do diário, sobra do mensal)`; o
   resto fica `pendingUniverse`.
@@ -156,14 +156,15 @@ por dia. O índice também respeita o teto mensal (`skipped/budget`).
 - **Orçamento** (`MarketBackfillBudget`; o chamador lê o env com
   `backfillBudgetFromEnv(process.env)` — inválido/negativo cai no default):
 
-  | env | default | vale para |
-  |---|---|---|
-  | `MARKET_BACKFILL_RUN_BUDGET` | 40 | universo, por execução |
-  | `MARKET_BACKFILL_DAILY_BUDGET` | 100 | universo, por dia BRT |
-  | `MARKET_BACKFILL_MONTHLY_CAP` | 3000 | TUDO com token do job no mês BRT (índice + prioritários + universo) — 20% dos 15.000 do plano grátis |
+  | env                            | default | vale para                                                                                            |
+  | ------------------------------ | ------- | ---------------------------------------------------------------------------------------------------- |
+  | `MARKET_BACKFILL_RUN_BUDGET`   | 40      | universo, por execução                                                                               |
+  | `MARKET_BACKFILL_DAILY_BUDGET` | 100     | universo, por dia BRT                                                                                |
+  | `MARKET_BACKFILL_MONTHLY_CAP`  | 3000    | TUDO com token do job no mês BRT (índice + prioritários + universo) — 20% dos 15.000 do plano grátis |
 
   Contador persistido em `brapi_usage(usage_date, kind)`, +1 por requisição FEITA
   (inclusive a que falhou — conservador: a brapi só cobra 200).
+
 - **Pior caso mensal**: 31 dias × (2 índice + N prioritários + 100 universo) =
   31 × (102 + N). Com N = 10 tickers em carteira: 3.472 — **acima** do teto, então
   o teto corta: a partir de ~3.000 no mês o universo e os prioritários param
@@ -175,6 +176,14 @@ por dia. O índice também respeita o teto mensal (`skipped/budget`).
   tickers preenchidos, `empty`/`errors`, pendentes (prioritários e universo),
   `coolingDown` e orçamento restante; `requestsWithToken` do topo soma índice +
   backfill. Uma linha de log `[market-data] ...`, sem token.
+- **401/429 param o laço** (`stopped: 'unauthorized' | 'rate-limited'`, lido
+  por duck typing do `status` do erro — `stopReason`): as próximas requisições
+  falhariam igual, então o backfill para naquela execução, NÃO registra tentativa
+  (o ticker não entra em espera) e o resto fica pendente. A requisição feita
+  conta no `brapi_usage`.
+- **Fechar provisório não apaga dado**: o update do `upsertMarketDaily` usa
+  `COALESCE(novo, existente)` em `change_pct`, `volume`, `market_cap` e
+  `asset_type` — o histórico não traz `market_cap`.
 - **Falha**: de UM ticker → tentativa `error` e o laço segue; de banco →
   `failed/error` (não invalida hoje nem o índice); nunca lança.
 

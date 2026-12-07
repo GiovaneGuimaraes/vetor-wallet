@@ -94,6 +94,15 @@ describe('createMarketDataTrigger (T-125b2: disparo sem cron)', () => {
     expect(collect).toHaveBeenCalledTimes(1);
   });
 
+  it('boot às 19h BRT (fase pós-fechamento) → coleta E catchUpIfNeeded disparados', async () => {
+    const { trigger, collect, catchUp, setClock } = setup();
+    setClock(MONDAY_19H);
+    expect(trigger.fireIfNewPhase()).toBe(true);
+    await flush();
+    expect(collect).toHaveBeenCalledTimes(1);
+    expect(catchUp).toHaveBeenCalledTimes(1);
+  });
+
   it('erro da coleta (rejeição ou throw síncrono) não afeta a resposta: só vira log', async () => {
     const { app } = setup(async () => {
       throw new Error('brapi fora');

@@ -3,6 +3,7 @@ import { backfillBudgetFromEnv, DEFAULT_BACKFILL_BUDGET } from 'src/backfillBudg
 import { brtPhase } from 'src/brtPhase';
 import { BACKFILL_EMPTY_RETRY_DAYS, canAttemptBackfill } from 'src/canAttemptBackfill';
 import { historyBarsToRows } from 'src/historyBarsToRows';
+import { stopReason } from 'src/stopReason';
 
 // Segunda 2026-12-07: 14:00 BRT = 17:00Z; 18:15 BRT = 21:15Z.
 const MONDAY_14H = new Date('2026-12-07T17:00:00.000Z');
@@ -24,6 +25,17 @@ describe('brtPhase (T-125b2)', () => {
     });
     expect(brtPhase(new Date('2026-12-08T02:30:00.000Z')).key).toBe('2026-12-07|post');
     expect(brtPhase(new Date('2026-12-07T21:14:59.000Z')).phase).toBe('pre');
+  });
+});
+
+describe('stopReason (ajuste do revisor da T-125b2)', () => {
+  it('401 → unauthorized, 429 → rate-limited; outro status, sem status ou não-objeto → null', () => {
+    expect(stopReason({ status: 401 })).toBe('unauthorized');
+    expect(stopReason({ status: 429 })).toBe('rate-limited');
+    expect(stopReason({ status: 500 })).toBeNull();
+    expect(stopReason(new Error('timeout'))).toBeNull();
+    expect(stopReason(null)).toBeNull();
+    expect(stopReason(undefined)).toBeNull();
   });
 });
 

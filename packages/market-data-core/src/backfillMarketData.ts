@@ -7,6 +7,7 @@ import { BACKFILL_EMPTY_RETRY_DAYS, canAttemptBackfill } from './canAttemptBackf
 import { emptyBackfillReport } from './emptyReport';
 import { errorMessage } from './errorMessage';
 import { historyBarsToRows } from './historyBarsToRows';
+import { stopReason } from './stopReason';
 import { isFinalTradeDate } from './isFinalTradeDate';
 import { listIndexTradeDates } from './listIndexTradeDates';
 import { readBackfillAttempts } from './readBackfillAttempts';
@@ -59,8 +60,10 @@ export interface BackfillMarketDataParams {
  *   Linha definitiva nunca é sobrescrita (`WHERE` do `upsertMarketDaily`).
  * - Cada requisição feita soma 1 em `brapi_usage` (persistido na hora).
  *
- * Falha de UM ticker vira tentativa `error` e o laço segue. Erro de banco →
- * `failed/error`; nunca lança.
+ * Falha de UM ticker vira tentativa `error` e o laço segue — exceto 401
+ * (token recusado) e 429 (cota/limite): aí as próximas também falhariam, então
+ * o backfill PARA nesta execução (`stopped`), sem registrar tentativa, e o
+ * resto fica pendente. Erro de banco → `failed/error`; nunca lança.
  */
 export async function backfillMarketData(
   params: BackfillMarketDataParams
@@ -102,10 +105,17 @@ export async function backfillMarketData(
       let bars: DailyBar[] | null | undefined;
       try {
         bars = await fetchHistory(ticker);
-      } catch {
+      } catch (err) {
         bars = undefined;
+        report.stopped = stopReason(err);
       }
       await addBrapiUsage({ query, usageDate: today, kind });
+      // 401/429 não é culpa do ticker: nada de tentativa registrada (ele não
+      // entra em espera) — o laço para e o resto fica pendente.
+      if (report.stopped) {
+        report.errors++;
+        return;
+      }
       const attempt: BackfillAttempt = {
         lastAttemptDate: today,
         lastStatus: 'ok',
@@ -145,7 +155,7 @@ export async function backfillMarketData(
       if (!hasGap(ticker)) continue;
       if (!canAttemptBackfill(attempts.get(ticker), today, BACKFILL_EMPTY_RETRY_DAYS)) {
         report.coolingDown++;
-      } else if (monthly <= 0) {
+      } else if (monthly <= 0 || report.stopped) {
         report.pendingPriority++;
       } else {
         await fetchOne(ticker, 'priority');
@@ -161,14 +171,18 @@ export async function backfillMarketData(
     const liquidity = (t: string) => window.get(t)?.liquidity ?? 0;
     candidates.sort((a, b) => liquidity(b) - liquidity(a) || a.localeCompare(b));
     const daily = Math.max(0, budget.dailyBudget - usage.universeToday);
-    const allowed = Math.min(budget.runBudget, daily, monthly);
-    const chosen = candidates.slice(0, allowed);
-    report.pendingUniverse = candidates.length - chosen.length;
-    for (const ticker of chosen) await fetchOne(ticker, 'universe');
+    const allowed = report.stopped ? 0 : Math.min(budget.runBudget, daily, monthly);
+    let fetched = 0;
+    for (const ticker of candidates.slice(0, allowed)) {
+      if (report.stopped) break;
+      await fetchOne(ticker, 'universe');
+      fetched++;
+    }
+    report.pendingUniverse = candidates.length - fetched;
 
     report.remaining = {
-      run: budget.runBudget - chosen.length,
-      daily: daily - chosen.length,
+      run: budget.runBudget - fetched,
+      daily: daily - fetched,
       monthly,
     };
     return report;

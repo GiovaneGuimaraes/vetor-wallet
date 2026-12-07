@@ -80,6 +80,8 @@ export interface BackfillReport {
   pendingUniverse: number;
   /** Com lacuna mas em espera (já tentado hoje, ou `empty` há menos de 7 dias). */
   coolingDown: number;
+  /** Laço interrompido por 401 (`unauthorized`) ou 429 (`rate-limited`) da brapi. */
+  stopped: 'unauthorized' | 'rate-limited' | null;
   /** Orçamento restante depois desta execução. */
   remaining: { run: number; daily: number; monthly: number };
 }

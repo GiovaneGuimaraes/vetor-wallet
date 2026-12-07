@@ -24,6 +24,7 @@ export function emptyBackfillReport(): BackfillReport {
     pendingPriority: 0,
     pendingUniverse: 0,
     coolingDown: 0,
+    stopped: null,
     remaining: { run: 0, daily: 0, monthly: 0 },
   };
 }

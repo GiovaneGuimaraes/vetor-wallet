@@ -124,7 +124,7 @@ async function run(params: EnsureMarketDataParams): Promise<MarketDataReport> {
       `req(prio=${backfill.requests.priority},univ=${backfill.requests.universe}) ` +
       `(+${backfill.inserted}/~${backfill.updated}) filled=${backfill.tickersFilled} ` +
       `pending(prio=${backfill.pendingPriority},univ=${backfill.pendingUniverse}) ` +
-      `cooling=${backfill.coolingDown} empty=${backfill.empty} errors=${backfill.errors} ` +
+      `cooling=${backfill.coolingDown} stopped=${backfill.stopped} empty=${backfill.empty} errors=${backfill.errors} ` +
       `left(run=${backfill.remaining.run},day=${backfill.remaining.daily},` +
       `month=${backfill.remaining.monthly}) withToken=${report.requestsWithToken} ` +
       `in ${report.durationMs}ms${report.error ? ` — ${report.error}` : ''}` +
