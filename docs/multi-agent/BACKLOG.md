@@ -27,7 +27,7 @@ Só **trabalho vivo** entra. Rationale completo e modelo de tarefa: [`README.md`
 > **Migração AWS PAUSADA (2026-11-04, decisão 9 do plano):** SQLite em arquivo também em staging;
 > sem Aurora/bastion/`packages/infra` por ora (custo fixo, só um usuário, produção incerta). Retomar
 > se for abrir para mais de um usuário ou se o staging precisar rodar em Lambda.
-- **Ondas**: **125a** schema+core+hoje → **125b** Ibovespa, backfill 15 dias, disparo sem cron → **125c** gráficos do banco.
+
 
 ### T-124 — Assinatura recorrente no cartão + cliente (AbacatePay) — plano em [`plano-t-124.md`](./plano-t-124.md)
 - **Decisões do humano (2026-11-09)**: só cartão recorrente; cliente (e-mail+nome) só na assinatura; reconciliar consultando a API (sem deploy público); cancelar = acesso até o fim do período; Pix legado só migra depois de vencer; assinatura duplicada → cancela a mais nova e avisa; Pix sai da UI/API sem DROP.
