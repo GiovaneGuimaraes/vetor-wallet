@@ -127,9 +127,20 @@ Na T-099c (Ciclo 19) saiu o resto, esvaziando `services/`:
   saiu da chamada direta do boot (antes de 18:15 a guarda dele já retornava sem
   fazer nada — mesmo efeito). Fire-and-forget: nunca atrasa a resposta, erro
   (até síncrono) vira log `market-data.trigger.failed`. Sem `setInterval`.
-  A chave de fase é gravada ANTES de a coleta rodar: uma coleta que sai
-  `skipped/locked` (CLI segurando o lock) ou falha só é tentada de novo na
-  próxima fase — aceito, para nunca repetir disparo a cada request.
+  Desde a T-125c a fase só FECHA quando a coleta termina `collected`: falha,
+  erro ou `skipped/locked` (CLI segurando o lock) deixam a fase aberta e a
+  próxima requisição autenticada tenta de novo — no mínimo 5 min
+  (`COLLECT_RETRY_INTERVAL_MS`) depois da tentativa anterior da mesma fase e
+  nunca com uma coleta em voo, para não martelar a brapi fora do ar. O
+  `catchUpIfNeeded` segue 1× por fase.
+- **Gráficos leem do banco (T-125c)**: `routes/market.ts` (`/history/:ticker`)
+  e o fallback do Ibovespa em `routes/benchmarks.ts` chamam `loadTickerHistory`
+  com `fetchChartHistory` (`api/marketData.ts`: `fetchDailyBars` 3mo,
+  prioridade `history`); a ida à brapi conta em `brapi_usage` (`chart`) e NÃO é
+  barrada pelo teto do job. `/today` cai em `readLatestMarketQuotes` com a brapi
+  fora sem cache (502 só com o banco vazio). `routes/snapshots.ts` cruza
+  `portfolio-core` (`getSnapshotHistory`) e `market-data-core` (`readTickerDaily`
+  + `mergeSnapshotCloses`).
 - `@vetor-wallet/auth-core` (de `api/auth/service.ts`) — credenciais, perfil e
   papéis. `auth/middleware.ts` e `auth/router.ts` **ficam aqui** (são Express) e
   importam do package; os testes que sobem app Express (`middleware.test.ts`,

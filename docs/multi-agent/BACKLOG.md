@@ -32,7 +32,7 @@ Só **trabalho vivo** entra. Rationale completo e modelo de tarefa: [`README.md`
 ### T-125 — Dados de mercado no banco (`market-data-core`)
 - **Status**: EM_ANDAMENTO · **Complexidade**: alta · **Depende de**: —
 - **Humano (2026-12-06)**: universo inteiro do `/quote/list`; sem cron (coleta a cada uso + 15 dias).
-- **Ondas**: **125a** schema+core+hoje+data BRT → **125b** Ibovespa na fila, backfill 15 dias com orçamento, disparo boot/1ª req. → **125c** gráficos leem do banco.
+- **Ondas**: **125a** schema+core+hoje → **125b** Ibovespa, backfill 15 dias, disparo sem cron → **125c** gráficos do banco.
 
 ### T-124 — Assinatura recorrente no cartão + cliente (AbacatePay) — plano em [`plano-t-124.md`](./plano-t-124.md)
 - **Decisões do humano (2026-11-09)**: só cartão recorrente; cliente (e-mail+nome) só na assinatura; reconciliar consultando a API (sem deploy público); cancelar = acesso até o fim do período; Pix legado só migra depois de vencer; assinatura duplicada → cancela a mais nova e avisa; Pix sai da UI/API sem DROP.
@@ -55,6 +55,7 @@ Só **trabalho vivo** entra. Rationale completo e modelo de tarefa: [`README.md`
 - **3 débitos da T-091d4** (achados do revisor, não-bloqueantes): `RendaFixaPage` ainda calcula o total de RF por conta própria em vez de reaproveitar `consolidateFixedIncome` (3ª implementação do mesmo conceito, mas essa página não combina manual+Pluggy então o risco de divergência é menor); o card "Investimentos" da Home mostra só Ações enquanto o hero já inclui RF (escopo de exibição, decisão de produto se quiser igualar); RF manual falhando tira a RF inteira do patrimônio, inclusive a parte da Pluggy que pode estar OK (design conservador documentado e testado, não bug).
 - **Blocos de nota no repo no lugar do Discord** (humano vai desenhar): o espelho do Discord, o `discord-guard` e o hook `SessionStart` saíram em 2026-11-04; o estado vive só em `BACKLOG.md`/`TODO-HUMANO.md`. Falta definir o formato dos blocos de nota.
 - Teste de rota para "falha ao criar carteira não derruba o login" (`establishSession`, T-121) e `pnpm test` do rest-api com timeout de hook de 10s intermitente sob carga (`portfolio.test.ts`, `pluggy.test.ts`).
+- **Gráfico > 3 meses** (T-125c): 6M/1A no `StockChartModal` lendo `market_daily` quando o banco acumular mais de 3 meses.
 - Casing da API inconsistente; default silencioso `type: 'OUTRO'` no POST /api/income; ampliar `/admin`; backend de cripto; redesign de Alertas/Import (sem UI desde a T-026).
 
 ## Histórico

@@ -145,13 +145,18 @@ Packages:
 - `packages/rest-api` — `/api/benchmarks` LÊ `index_daily` (T-125b1; fim da cobertura pelo
   último pregão de `market_daily`, T-125b2); nunca grava pela rota. Desde a T-125b2 dispara a
   coleta SEM cron (`middleware/marketDataTrigger.ts`): no boot e na 1ª requisição autenticada de
-  cada fase do dia BRT, em segundo plano.
+  cada fase do dia BRT, em segundo plano. Desde a T-125c (onda 3) os gráficos leem do banco:
+  `/api/market/history/:ticker` e o fallback do Ibovespa em `/api/benchmarks` passam por
+  `loadTickerHistory` (banco se cobre 3 meses; senão brapi, que grava os definitivos e conta em
+  `brapi_usage` como `chart`, fora do teto do job); `/api/snapshots/:ticker` costura
+  `quote_snapshots` (Portfolio) com `market_daily` (`mergeSnapshotCloses`); `/api/market/today`
+  cai no último pregão de `market_daily` quando a brapi está fora sem cache.
 
 **Exceção registrada**: as seis tabelas (as quatro da onda 1 + `brapi_usage` e
 `market_backfill_attempts`, T-125b2) são **globais, sem `user_id`** (como `quote_snapshots`
 e `plans`). Nenhuma rota nova: `/api/plans` continua a única ROTA sem filtro por usuário, e
-**nenhuma rota exporta a base bruta** (termos da brapi proíbem redistribuir). Ondas seguintes:
-leitura nos gráficos e no `/api/market` (3). A 2b (backfill e disparo sem cron) saiu na T-125b2.
+**nenhuma rota exporta a base bruta** (termos da brapi proíbem redistribuir; o "Mercado hoje"
+do banco devolve só o top 5 agregado). As três ondas saíram (T-125a, T-125b1/b2, T-125c).
 Detalhe em `packages/market-data-core/CLAUDE.md`.
 
 ---

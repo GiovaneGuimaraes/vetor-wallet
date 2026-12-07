@@ -95,6 +95,10 @@ src/
   `BrapiStatusError` (com `status`) em resposta não-ok — a rota traduz 400/404 em 404 e o
   resto em 502. `requestDailyHistory` é a requisição crua (429 com o mesmo backoff);
   teste em `src/dailyHistory.test.ts`. Os períodos 5D/1M/3M do web são recortes disto.
+  **Desde a T-125c nenhuma rota usa mais `fetchDailyHistory`**: o gráfico lê do banco
+  (`loadTickerHistory`, `market-data-core`) e só cai na brapi por `fetchDailyBars(t, {
+  range: '3mo', priority: 'history' })` — o cache disto passou a ser o banco. A função
+  ficou (com teste) à espera de uma tarefa que a remova.
 - **Teto total de tempo no modo tolerante: `QUOTES_TOTAL_BUDGET_MS` = 10 s por
   chamada** (N × timeout de 5 s em série travaria `GET /api/portfolio` com a brapi
   fora). O que não coube volta como falha (`failed: true`); a requisição em curso
