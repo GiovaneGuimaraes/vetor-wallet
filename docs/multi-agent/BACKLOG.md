@@ -27,11 +27,6 @@ Só **trabalho vivo** entra. Rationale completo e modelo de tarefa: [`README.md`
 > **Migração AWS PAUSADA (2026-11-04, decisão 9 do plano):** SQLite em arquivo também em staging;
 > sem Aurora/bastion/`packages/infra` por ora (custo fixo, só um usuário, produção incerta). Retomar
 > se for abrir para mais de um usuário ou se o staging precisar rodar em Lambda.
-
-
-### T-125 — Dados de mercado no banco (`market-data-core`)
-- **Status**: EM_ANDAMENTO · **Complexidade**: alta · **Depende de**: —
-- **Humano (2026-12-06)**: universo inteiro do `/quote/list`; sem cron (coleta a cada uso + 15 dias).
 - **Ondas**: **125a** schema+core+hoje → **125b** Ibovespa, backfill 15 dias, disparo sem cron → **125c** gráficos do banco.
 
 ### T-124 — Assinatura recorrente no cartão + cliente (AbacatePay) — plano em [`plano-t-124.md`](./plano-t-124.md)
