@@ -17,6 +17,7 @@ const config: Config = {
   rootDir: '../..',
   testEnvironment: 'node',
   roots: ['<rootDir>/tests/unit/tests'],
+  setupFilesAfterEnv: ['<rootDir>/tests/unit/setup.ts'],
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: '<rootDir>/tests/tsconfig.json' }],
   },

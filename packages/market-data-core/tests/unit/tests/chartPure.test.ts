@@ -18,22 +18,61 @@ const row = (tradeDate: string, close: number, over: Partial<TickerDailyRow> = {
   ...over,
 });
 
+/** Dias úteis (seg–sex) de `from` a `to`, inclusivos. */
+function weekdays(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(from); t <= Date.parse(to); t += 86_400_000) {
+    const d = new Date(t);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+
 describe('coversHistoryWindow (T-125c)', () => {
   const base = { from: '2026-09-06', today: '2026-12-07', lastKnownTradeDate: '2026-12-04' };
-  it('início até from+7 e fim no último pregão conhecido → cobre', () => {
-    expect(coversHistoryWindow({ ...base, dates: ['2026-09-13', '2026-12-04'] })).toBe(true);
+  const daily = weekdays('2026-09-08', '2026-12-04');
+  it('série diária do início ao último pregão conhecido → cobre (com e sem calendário)', () => {
+    expect(coversHistoryWindow({ ...base, dates: daily })).toBe(true);
+    expect(coversHistoryWindow({ ...base, dates: daily, calendar: daily })).toBe(true);
+  });
+  it('achado do revisor: só início + a linha de HOJE → não cobre', () => {
+    expect(coversHistoryWindow({ ...base, dates: ['2026-09-08', '2026-12-07'] })).toBe(false);
+    expect(coversHistoryWindow({ ...base, dates: ['2026-12-07'] })).toBe(false);
+  });
+  it('buraco de 3 semanas no meio → não cobre (pelo intervalo e pelo calendário)', () => {
+    const holed = daily.filter((d) => d < '2026-10-05' || d > '2026-10-23');
+    expect(coversHistoryWindow({ ...base, dates: holed })).toBe(false);
+  });
+  it('série semanal: passa no intervalo de 7 dias, mas o calendário reprova', () => {
+    const weekly = daily.filter((d) => new Date(d).getUTCDay() === 5);
+    weekly.unshift('2026-09-08');
+    expect(coversHistoryWindow({ ...base, dates: weekly })).toBe(true);
+    expect(coversHistoryWindow({ ...base, dates: weekly, calendar: daily })).toBe(false);
+  });
+  it('calendário tolera faltar até 2 pregões; o 3º reprova', () => {
+    const minus = (n: number) => daily.filter((_, i) => i < 10 || i >= 10 + n);
+    expect(coversHistoryWindow({ ...base, dates: minus(2), calendar: daily })).toBe(true);
+    expect(coversHistoryWindow({ ...base, dates: minus(3), calendar: daily })).toBe(false);
   });
   it('começo tarde demais (só os 15 dias do backfill) → não cobre', () => {
-    expect(coversHistoryWindow({ ...base, dates: ['2026-11-23', '2026-12-04'] })).toBe(false);
+    expect(coversHistoryWindow({ ...base, dates: weekdays('2026-11-23', '2026-12-04') })).toBe(
+      false
+    );
   });
   it('fim antes do último pregão conhecido → não cobre; vazio → não cobre', () => {
-    expect(coversHistoryWindow({ ...base, dates: ['2026-09-08', '2026-12-03'] })).toBe(false);
+    expect(coversHistoryWindow({ ...base, dates: weekdays('2026-09-08', '2026-12-03') })).toBe(
+      false
+    );
     expect(coversHistoryWindow({ ...base, dates: [] })).toBe(false);
   });
   it('sem market_daily: o fim aceita os últimos 5 dias', () => {
     const noKnown = { ...base, lastKnownTradeDate: null };
-    expect(coversHistoryWindow({ ...noKnown, dates: ['2026-09-08', '2026-12-02'] })).toBe(true);
-    expect(coversHistoryWindow({ ...noKnown, dates: ['2026-09-08', '2026-12-01'] })).toBe(false);
+    expect(coversHistoryWindow({ ...noKnown, dates: weekdays('2026-09-08', '2026-12-02') })).toBe(
+      true
+    );
+    expect(coversHistoryWindow({ ...noKnown, dates: weekdays('2026-09-08', '2026-12-01') })).toBe(
+      false
+    );
   });
 });
 
@@ -238,6 +277,8 @@ describe('leituras do gráfico (T-125c)', () => {
     ]);
     const out = await readLatestMarketQuotes({ query, assetType: 'stock' });
     expect(calls[0].values).toEqual(['stock', 'stock']);
+    // T-125c: o pregão-base é o último do /list, nunca um dia só com linhas history
+    expect(calls[0].text).toContain("asset_type = $2 AND source = 'list')");
     expect(out).toEqual({
       asOf: '2026-12-04T22:00:00.000Z',
       quotes: [

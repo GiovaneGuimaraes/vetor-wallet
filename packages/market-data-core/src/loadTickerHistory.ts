@@ -4,6 +4,7 @@ import { addBrapiUsage } from './addBrapiUsage';
 import { addDays } from './addDays';
 import { coversHistoryWindow } from './coversHistoryWindow';
 import { historyFromRows } from './historyFromRows';
+import { listIndexTradeDates } from './listIndexTradeDates';
 import { mergeHistoryPoints } from './mergeHistoryPoints';
 import { readIndexDaily } from './readIndexDaily';
 import { readLastTradeDate } from './readLastTradeDate';
@@ -38,8 +39,12 @@ export type LoadTickerHistoryResult =
   | { status: 'not-found' }
   | { status: 'unavailable' };
 
-/** Ticker → dia BRT em que a ROTA já buscou na brapi (o banco ficou com o que ela tinha). */
-const fetchedOn = new Map<string, string>();
+/**
+ * Ticker → o que a ROTA trouxe da brapi HOJE (dia BRT). Guardar a resposta, e
+ * não só o dia, serve o recém-listado cujo único candle (o provisório de hoje)
+ * nunca é gravado: sem isto a 2ª visita voltaria sem pontos.
+ */
+const fetchedOn = new Map<string, { day: string; history: TickerHistory }>();
 const inFlight = new Map<string, Promise<LoadTickerHistoryResult>>();
 
 /** Só para teste. */
@@ -53,11 +58,12 @@ export function _resetTickerHistoryMemo(): void {
  * (T-125c): **o banco primeiro, a brapi só como complemento**.
  *
  * 1. Lê a série no banco (`market_daily`; índice em `index_daily`). Se ela
- *    cobre a janela (`coversHistoryWindow`: começo perto de `hoje − 92` e fim
- *    no último pregão conhecido antes de hoje) → serve do banco, 0 requisição.
- *    Também serve do banco se a rota já buscou este ticker HOJE (ticker
- *    ilíquido ou recém-listado nunca cobre a janela; sem isso, toda visita
- *    gastaria cota). Memória do processo: reiniciar custa 1 busca a mais.
+ *    cobre a janela (`coversHistoryWindow`: começo perto de `hoje − 92`, fim
+ *    no último pregão conhecido antes de hoje — sem contar a linha de hoje — e
+ *    densa contra o calendário de pregões de `index_daily`) → serve do banco,
+ *    0 requisição. Se a rota já buscou este ticker HOJE, serve a resposta
+ *    guardada (ticker ilíquido ou recém-listado nunca cobre a janela; sem isso,
+ *    toda visita gastaria cota). Memória do processo: reiniciar custa 1 busca.
  * 2. Senão, a brapi: soma 1 em `brapi_usage` (`chart`, só quando ela respondeu
  *    200 — a que falhou não é cobrada), grava os definitivos
  *    (`storeFetchedHistory`) e mescla (`mergeHistoryPoints`).
@@ -81,11 +87,13 @@ export function loadTickerHistory(
 
 async function load(params: LoadTickerHistoryParams): Promise<LoadTickerHistoryResult> {
   const { query, ticker, now, fetchHistory } = params;
-  const isIndex = ticker.startsWith('^');
   const today = toBrtParts(now).date;
+  const memo = fetchedOn.get(ticker);
+  if (memo?.day === today) return { status: 'ok', source: 'brapi', history: memo.history };
+  const isIndex = ticker.startsWith('^');
   const from = addDays(today, -HISTORY_WINDOW_DAYS);
   const window = { query, from, to: today };
-  const [stored, info, lastKnownTradeDate] = await Promise.all([
+  const [stored, info, lastKnownTradeDate, calendar] = await Promise.all([
     isIndex
       ? readIndexDaily({ ...window, symbol: ticker }).then((rows) =>
           rows.map((r): TickerDailyRow => ({ ...r, changePct: null }))
@@ -93,6 +101,7 @@ async function load(params: LoadTickerHistoryParams): Promise<LoadTickerHistoryR
       : readTickerDaily({ ...window, ticker }),
     isIndex ? null : readMarketTicker({ query, ticker }),
     readLastTradeDate({ query, before: today }),
+    listIndexTradeDates(window),
   ]);
   const dates = stored.map((r) => r.tradeDate);
   const name = info?.name ?? null;
@@ -101,12 +110,7 @@ async function load(params: LoadTickerHistoryParams): Promise<LoadTickerHistoryR
     source,
     history: historyFromRows(ticker, name, stored, now),
   });
-  if (
-    fetchedOn.get(ticker) === today ||
-    coversHistoryWindow({ dates, from, today, lastKnownTradeDate })
-  ) {
-    return fromDb();
-  }
+  if (coversHistoryWindow({ dates, from, today, lastKnownTradeDate, calendar })) return fromDb();
 
   let fetched: FetchedTickerHistory;
   try {
@@ -116,7 +120,6 @@ async function load(params: LoadTickerHistoryParams): Promise<LoadTickerHistoryR
     const status = (err as { status?: unknown } | null)?.status;
     return { status: status === 400 || status === 404 ? 'not-found' : 'unavailable' };
   }
-  fetchedOn.set(ticker, today);
   await addBrapiUsage({ query, usageDate: today, kind: 'chart' });
 
   const bars = fetched.points.filter((b) => b.date <= today && b.close > 0);
@@ -130,16 +133,14 @@ async function load(params: LoadTickerHistoryParams): Promise<LoadTickerHistoryR
     assetType: info?.assetType ?? null,
     now,
   });
-  return {
-    status: 'ok',
-    source: 'brapi',
-    history: {
-      ticker,
-      name: name ?? fetched.name,
-      price: fetched.price,
-      changePercent: fetched.changePercent,
-      points: mergeHistoryPoints(bars, stored),
-      fetchedAt: fetched.fetchedAt,
-    },
+  const history: TickerHistory = {
+    ticker,
+    name: name ?? fetched.name,
+    price: fetched.price,
+    changePercent: fetched.changePercent,
+    points: mergeHistoryPoints(bars, stored),
+    fetchedAt: fetched.fetchedAt,
   };
+  fetchedOn.set(ticker, { day: today, history });
+  return { status: 'ok', source: 'brapi', history };
 }

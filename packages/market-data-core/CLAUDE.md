@@ -119,6 +119,14 @@ depois do fechamento e vira definitivo no mesmo dia — antes ficava com o preç
 1ª coleta até o dia seguinte (achado do revisor da #290). Máximo ≈2 requisições
 por dia. O índice também respeita o teto mensal (`skipped/budget`).
 
+**No máximo 1 busca COBRADA do índice por fase, mesmo sem escrita (T-125c).** O
+banco só prova "já buscou nesta fase" quando a busca gravou algo. Num feriado em
+dia útil (tudo definitivo e a brapi sem candle de hoje) ou com relógio falho
+(`lastTradeDate` null), a busca não escreve nada — e o gatilho da API retenta a
+coleta a cada 5 min enquanto ela não sai `collected`. Uma memória do processo
+(símbolo → `brtPhase().key` da última busca cobrada) pula essas retentativas
+(`up-to-date`). Busca que falhou não marca (não foi cobrada; tenta de novo).
+
 ## Backfill dos últimos 15 dias (T-125b2)
 
 `backfillMarketData`, no mesmo lock, depois de hoje e do índice:
@@ -198,17 +206,28 @@ gráficos gastavam ~1.000 req/mês no plano grátis de 15.000).
 - **`loadTickerHistory`** (`GET /api/market/history/:ticker` e o fallback do
   Ibovespa no `/api/benchmarks`): janela de 92 dias (`HISTORY_WINDOW_DAYS`, o
   `range=3mo`). Lê `market_daily` (`^…` → `index_daily`). **Banco suficiente**
-  (`coversHistoryWindow`, irmã do `coversWindow` do `insights-core`): um ponto até
-  `from + 7` e um no último pregão conhecido ANTES de hoje (`readLastTradeDate`;
-  sem `market_daily`, folga de 5 dias) → serve do banco, 0 requisição. Senão,
+  (`coversHistoryWindow`, irmã do `coversWindow` do `insights-core`), contando SÓ
+  pontos anteriores a hoje (a linha provisória de hoje do `/list` não prova nada
+  sobre o passado — achado do revisor: "início + hoje" cobria e o 5D do web
+  pegava semanas): um ponto até `from + 7`; um no último pregão conhecido antes
+  de hoje (`readLastTradeDate`; sem `market_daily`, folga de 5 dias); nenhum
+  intervalo entre pontos consecutivos maior que **7 dias corridos**
+  (`HISTORY_MAX_GAP_DAYS`, vale sempre); e, com o calendário de pregões de
+  `index_daily` (`listIndexTradeDates`), faltando no máximo **2 pregões** dele
+  entre o 1º ponto e ontem (`HISTORY_MAX_MISSING_TRADE_DATES`: dia sem negócio ou
+  falha pontual) — série semanal ou com buraco de semanas vai à brapi → serve do
+  banco, 0 requisição. Senão,
   `deps.fetchHistory` (a rota injeta `fetchDailyBars(t, { range: '3mo', priority:
   'history' })`): grava os pregões DEFINITIVOS em `market_daily`
   (`source='history'`; provisório não, porque o `/list` nunca mais o atualizaria)
   ou, no índice, como a coleta grava (hoje provisório), e **mescla**: definitivo
   do banco ganha, a brapi preenche o resto. A 2ª visita sai do banco.
 - **Ilíquido / recém-listado** nunca cobre a janela: memória do processo
-  "a rota já buscou este ticker hoje" serve do banco no resto do dia (reiniciar
-  custa 1 busca). Chamadas concorrentes do mesmo ticker compartilham a execução.
+  "a rota já buscou este ticker hoje" GUARDA a resposta mesclada e a serve no
+  resto do dia, sem ler o banco (reiniciar custa 1 busca). Guardar a resposta, e
+  não só o dia, cobre o recém-listado cujo único candle (o provisório de hoje)
+  não é gravado — senão a 2ª visita voltaria sem pontos. Chamadas concorrentes
+  do mesmo ticker compartilham a execução.
 - **Brapi falhou**: com algo no banco → `db-fallback` (a rota de gráfico serve
   200; a de benchmarks recusa e devolve `null`, que é série possivelmente
   defasada); sem nada → `not-found` (400/404 dela, por duck typing do `status`) ou
@@ -228,7 +247,9 @@ gráficos gastavam ~1.000 req/mês no plano grátis de 15.000).
   (provisório) — o web data por `captured_at.slice(0, 10)`. A rota lê as duas
   fontes; este core não importa o `portfolio-core`.
 - **`readLatestMarketQuotes`** ("Mercado hoje" com a brapi fora e sem cache em
-  memória): último pregão de `asset_type='stock'`, nome/setor do catálogo,
+  memória): último pregão de `asset_type='stock'` **com linha `source='list'`**
+  (um dia só com linhas `history` gravadas pela rota do gráfico — poucos
+  tickers, sem `market_cap` — não vira a base), nome/setor do catálogo,
   `asOf` = maior `captured_at`. A rota devolve só o ranking agregado (top 5).
 - **Períodos > 3 meses no gráfico**: fora (o banco ainda não tem); candidata no
   BACKLOG.

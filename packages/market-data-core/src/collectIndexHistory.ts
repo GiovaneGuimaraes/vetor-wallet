@@ -20,6 +20,21 @@ export const IBOVESPA_SYMBOL = '^BVSP';
 const LOOKBACK_DAYS = 45;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Símbolo → fase BRT (`brtPhase().key`) da última busca COBRADA deste
+ * processo (T-125c). Cobre o buraco que o banco não mostra: uma busca que não
+ * escreveu nada (feriado em dia útil: tudo já definitivo e a brapi sem candle
+ * de hoje; ou relógio falho, `lastTradeDate` null) seria repetida a cada
+ * retentativa do gatilho (5 min). Memória do processo: o CLI é de execução
+ * única e a API reiniciada busca no máximo mais 1 vez.
+ */
+const fetchedPhase = new Map<string, string>();
+
+/** Só para teste. */
+export function _resetIndexPhaseMemo(): void {
+  fetchedPhase.clear();
+}
+
 export interface CollectIndexHistoryParams {
   query: Query;
   deps: Pick<MarketDataDeps, 'fetchIndexHistory'>;
@@ -49,6 +64,8 @@ export interface CollectIndexHistoryParams {
  *   até o dia seguinte). Limite aceito: se a busca não escreveu nada (tudo já
  *   definitivo e a brapi ainda sem o candle de hoje), a próxima coleta da
  *   fase busca de novo.
+ * - este processo já fez a busca COBRADA desta fase, mesmo sem ter escrito
+ *   nada (T-125c: feriado/relógio falho com o gatilho retentando a cada 5 min);
  * - Teto mensal esgotado (`allowRequest: false`) → `skipped/budget`.
  *
  * **Escrita**: dia < hoje BRT é definitivo; hoje, só a partir de 18:15 BRT
@@ -69,16 +86,19 @@ export async function collectIndexHistory(params: CollectIndexHistoryParams): Pr
     const from = toBrtParts(new Date(now.getTime() - LOOKBACK_DAYS * DAY_MS)).date;
     const existing = await readIndexDaily({ query, symbol, from, to: today });
     // Início da fase atual (00:00 ou 18:15 BRT) — `captured_at` é ISO UTC.
-    const phaseStart = brtPhase(now).startsAt.getTime();
+    const phase = brtPhase(now);
+    const phaseStart = phase.startsAt.getTime();
     const fetchedThisPhase = existing.some((r) => Date.parse(r.capturedAt) >= phaseStart);
     const lastIsFinal =
       lastTradeDate !== null && existing.some((r) => r.tradeDate === lastTradeDate && r.isFinal);
-    if (fetchedThisPhase || lastIsFinal) return { ...report, reason: 'up-to-date' };
+    if (fetchedThisPhase || lastIsFinal || fetchedPhase.get(symbol) === phase.key)
+      return { ...report, reason: 'up-to-date' };
     if (!allowRequest) return { ...report, reason: 'budget' };
 
     report.requestsWithToken = 1;
     const bars: DailyBar[] = await deps.fetchIndexHistory(symbol);
     report.charged = 1;
+    fetchedPhase.set(symbol, phase.key);
 
     const byDate = new Map(existing.map((r) => [r.tradeDate, r]));
     const capturedAt = now.toISOString();

@@ -194,11 +194,61 @@ describe('loadTickerHistory contra o SQLite real (T-125c)', () => {
     await loadTickerHistory({ query, ticker: 'ILIQ3', now: MONDAY_14H, fetchHistory });
     const same = await loadTickerHistory({ query, ticker: 'ILIQ3', now: MONDAY_14H, fetchHistory });
     expect(fetchHistory).toHaveBeenCalledTimes(1);
-    expect(same).toMatchObject({ status: 'ok', source: 'db' });
+    expect(same).toMatchObject({ status: 'ok', source: 'brapi' }); // a resposta guardada do dia
     if (same.status !== 'ok') throw new Error('unreachable');
     expect(same.history.points.map((p) => p.date)).toEqual(['2026-11-10', '2026-12-01']);
     await loadTickerHistory({ query, ticker: 'ILIQ3', now: TUESDAY_14H, fetchHistory });
     expect(fetchHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('recém-listado: só o candle provisório de hoje (nada gravado) → a 2ª visita do dia repete a resposta da brapi', async () => {
+    const fetchHistory = jest.fn(async (t: string) => fetched(t, ['2026-12-07']));
+    const first = await loadTickerHistory({
+      query,
+      ticker: 'NOVO3',
+      now: MONDAY_14H,
+      fetchHistory,
+    });
+    expect(await execute(`SELECT * FROM market_daily WHERE ticker = 'NOVO3'`)).toEqual([]);
+    const again = await loadTickerHistory({
+      query,
+      ticker: 'NOVO3',
+      now: MONDAY_14H,
+      fetchHistory,
+    });
+    expect(fetchHistory).toHaveBeenCalledTimes(1);
+    expect(again).toEqual(first);
+    expect(again).toMatchObject({
+      history: { price: 99, points: [{ date: '2026-12-07', close: 10 }] },
+    });
+  });
+
+  it('série esparsa (início + 1 ponto por semana + hoje) com calendário → brapi 1×, grava; a próxima visita sai do banco', async () => {
+    const calendar = THREE_MONTHS.filter((d) => d < '2026-12-07');
+    const calendarRows = calendar.map(
+      (d) => `('^BVSP','${d}',1,'history',1,'2026-12-07T12:00:00.000Z')`
+    );
+    await execute(
+      `INSERT INTO index_daily (symbol, trade_date, close, source, is_final, captured_at) VALUES ${calendarRows.join(',')}`
+    );
+    const sparse = calendar.filter((d, i) => i === 0 || new Date(d).getUTCDay() === 5);
+    await seedDaily('SPRS3', sparse);
+    await seedDaily('SPRS3', ['2026-12-07'], 0);
+    const fetchHistory = jest.fn(async (t: string) => fetched(t, THREE_MONTHS));
+
+    const r = await loadTickerHistory({ query, ticker: 'SPRS3', now: MONDAY_14H, fetchHistory });
+    expect(r).toMatchObject({ status: 'ok', source: 'brapi' });
+    expect(fetchHistory).toHaveBeenCalledTimes(1);
+
+    _resetTickerHistoryMemo(); // API reiniciada
+    const again = await loadTickerHistory({
+      query,
+      ticker: 'SPRS3',
+      now: MONDAY_14H,
+      fetchHistory,
+    });
+    expect(again).toMatchObject({ status: 'ok', source: 'db' });
+    expect(fetchHistory).toHaveBeenCalledTimes(1);
   });
 
   it('chamadas concorrentes do mesmo ticker → 1 requisição e 1 na contagem', async () => {

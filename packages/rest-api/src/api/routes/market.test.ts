@@ -264,6 +264,38 @@ describe('GET /api/market/history/:ticker (T-125c: banco primeiro)', () => {
     expect(res.body.points).toHaveLength(90);
   });
 
+  it('achado do revisor: série esparsa (1 ponto por semana + hoje) → brapi 1×, grava; a visita seguinte sai do banco', async () => {
+    // Calendário de pregões (Ibovespa) diário; o ticker só tem um ponto a cada 7 dias
+    // e a linha provisória de hoje do /list — antes isso "cobria" a janela.
+    const calendar = range(-91, -1).map(
+      (d) => `('^BVSP','${d}',130000,'history',1,'${d}T21:00:00.000Z')`
+    );
+    await db.execute(`INSERT INTO index_daily VALUES ${calendar.join(',')}`);
+    await seedDaily(
+      'SPRS3',
+      range(-91, -1).filter((_, i) => i % 7 === 0 || i === 90)
+    );
+    await db.execute({
+      sql: `INSERT INTO market_daily VALUES (?, 'SPRS3', 9, 0, 1, NULL, 'stock', 'list', 0, ?)`,
+      args: [brtDate(0), new Date().toISOString()],
+    });
+    historyImpl = async (t) => brapiHistory(t);
+
+    const first = await agent.get('/api/market/history/SPRS3');
+    expect(first.status).toBe(200);
+    expect(historyCalls).toHaveLength(1);
+    const stored = await db.execute(
+      `SELECT COUNT(*) AS n FROM market_daily WHERE ticker = 'SPRS3' AND source = 'history'`
+    );
+    expect(Number(stored.rows[0].n)).toBeGreaterThan(60);
+
+    const { _resetTickerHistoryMemo } = await import('@vetor-wallet/market-data-core');
+    _resetTickerHistoryMemo(); // API reiniciada
+    const again = await agent.get('/api/market/history/SPRS3');
+    expect(again.status).toBe(200);
+    expect(historyCalls).toHaveLength(1);
+  });
+
   it('ticker malformado → 400 sem ir à brapi', async () => {
     const res = await agent.get(`/api/market/history/${encodeURIComponent('PETR4,VALE3')}`);
     expect(res.status).toBe(400);

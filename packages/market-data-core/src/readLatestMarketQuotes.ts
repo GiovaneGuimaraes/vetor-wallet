@@ -14,10 +14,12 @@ export interface ReadLatestMarketQuotesParams {
 }
 
 /**
- * O último pregão de `market_daily` de um tipo de ativo, como `MarketQuote`
+ * O último pregão do `/list` em `market_daily` de um tipo de ativo, como `MarketQuote`
  * (T-125c): o reserva do "Mercado hoje" quando a brapi cai sem cache em
  * memória. Nome e setor vêm de `market_tickers` (sem catálogo, o nome é o
- * ticker). Linha sem variação ou volume é descartada (o ranking precisa dos
+ * ticker). O pregão-base é o último com linha de `source='list'` (T-125c): um
+ * dia só com linhas `history` gravadas pela rota do gráfico (poucos tickers,
+ * sem `market_cap`) não pode virar o "Mercado hoje". Linha sem variação ou volume é descartada (o ranking precisa dos
  * dois). Não exporta a base bruta: quem chama devolve só o top 5 agregado.
  */
 export async function readLatestMarketQuotes(
@@ -38,7 +40,7 @@ export async function readLatestMarketQuotes(
       'SELECT d.ticker, d.close, d.change_pct, d.volume, d.market_cap, d.captured_at, ' +
       't.name, t.sector FROM market_daily d LEFT JOIN market_tickers t ON t.ticker = d.ticker ' +
       'WHERE d.asset_type = $1 AND d.trade_date = ' +
-      '(SELECT MAX(trade_date) FROM market_daily WHERE asset_type = $2)',
+      "(SELECT MAX(trade_date) FROM market_daily WHERE asset_type = $2 AND source = 'list')",
     values: [assetType, assetType],
   });
   const quotes: MarketQuote[] = [];
