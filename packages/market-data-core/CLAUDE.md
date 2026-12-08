@@ -254,6 +254,23 @@ gráficos gastavam ~1.000 req/mês no plano grátis de 15.000).
 - **Períodos > 3 meses no gráfico**: fora (o banco ainda não tem); candidata no
   BACKLOG.
 
+## Busca de ativos (T-126)
+
+`searchMarketTickers` serve `GET /api/market/search?q=` (campo de busca da aba
+Mercado). **Só o banco** (`market_tickers`), nenhuma chamada à brapi: o histórico
+só é pedido quando o usuário escolhe uma sugestão e o gráfico abre.
+
+- Mínimo 2 caracteres (normalizados), teto 40 (a rota rejeita com 400), 8 resultados.
+- Ordem (`rankMarketTickers`): ticker começando pelo texto > ticker contendo > nome
+  começando > nome contendo; empate = ticker mais curto, depois alfabético.
+- **Sem acento e sem diferença de caixa** (`normalizeSearchText`, NFD) feito em JS: a
+  consulta lê o catálogo inteiro (~2,4 mil linhas) e filtra em memória — portátil
+  entre SQLite e Postgres e sem o texto do usuário no SQL (nada a injetar). Se o
+  catálogo crescer muito, trocar por `LIKE` pré-filtrado por ticker.
+- `catalogEmpty: true` quando `market_tickers` está vazia (banco novo antes da 1ª
+  coleta); a coleta já é disparada pelo gatilho das requisições autenticadas.
+- Devolve só `{ ticker, name, assetType }`; não é rota de exportação da base.
+
 ## Lock e concorrência
 
 `ensureMarketData` nunca roda duas coletas ao mesmo tempo:

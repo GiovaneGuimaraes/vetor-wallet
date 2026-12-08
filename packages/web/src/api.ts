@@ -11,6 +11,7 @@ import type {
   User,
   TickersResponse,
   QuoteSnapshot,
+  MarketSearchResponse,
   MarketTodayResponse,
   TickerHistory,
   Wallet,
@@ -912,5 +913,15 @@ export async function getMarketToday(): Promise<MarketTodayResponse> {
 export async function getTickerHistory(ticker: string): Promise<TickerHistory> {
   const res = await apiFetch(`/api/market/history/${encodeURIComponent(ticker)}`);
   if (!res.ok) throw new Error(`Histórico indisponível (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Busca de ativos por ticker ou nome (T-126). Lê só o catálogo do nosso banco
+ * (o servidor não chama a brapi); o `signal` cancela a requisição obsoleta.
+ */
+export async function searchMarket(q: string, signal?: AbortSignal): Promise<MarketSearchResponse> {
+  const res = await apiFetch(`/api/market/search?q=${encodeURIComponent(q)}`, { signal });
+  if (!res.ok) throw new Error(`Busca indisponível (${res.status})`);
   return res.json();
 }

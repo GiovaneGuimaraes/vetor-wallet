@@ -241,7 +241,9 @@ describe('GET /api/market/search (T-126)', () => {
   });
 
   it('texto com aspas não vira SQL (consulta parametrizada)', async () => {
-    const res = await agent.get(`/api/market/search?q=${encodeURIComponent("x'; DROP TABLE users;--")}`);
+    const res = await agent.get(
+      `/api/market/search?q=${encodeURIComponent("x'; DROP TABLE users;--")}`
+    );
     expect(res.status).toBe(200);
     expect(res.body.results).toEqual([]);
   });
