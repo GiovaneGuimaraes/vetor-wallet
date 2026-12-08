@@ -66,3 +66,13 @@ export type {
   IndexDailyRow,
   IndexReport,
 } from './types';
+export {
+  searchMarketTickers,
+  MIN_SEARCH_LENGTH,
+  MAX_SEARCH_LENGTH,
+  SEARCH_LIMIT,
+} from './searchMarketTickers';
+export type { SearchMarketTickersParams, SearchMarketTickersResult } from './searchMarketTickers';
+export { normalizeSearchText } from './normalizeSearchText';
+export { rankMarketTickers } from './rankMarketTickers';
+export type { MarketTickerMatch, MarketTickerRow } from './rankMarketTickers';
