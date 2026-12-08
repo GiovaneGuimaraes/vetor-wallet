@@ -2,13 +2,20 @@ import { Router, Request, Response } from 'express';
 import { db } from '@vetor-wallet/db';
 import { createSqliteQuery } from '@vetor-wallet/query';
 import { getMarketUniverse } from '@vetor-wallet/brapi-core';
-import { loadTickerHistory, readLatestMarketQuotes } from '@vetor-wallet/market-data-core';
+import {
+  loadTickerHistory,
+  MAX_SEARCH_LENGTH,
+  MIN_SEARCH_LENGTH,
+  normalizeSearchText,
+  readLatestMarketQuotes,
+  searchMarketTickers,
+} from '@vetor-wallet/market-data-core';
 import { rankMarketMovers } from '@vetor-wallet/portfolio-core';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { requireAuth } from '../auth/middleware';
 import { requireActiveSubscription } from '../middleware/requireActiveSubscription';
 import { fetchChartHistory } from '../marketData';
-import type { MarketQuote, MarketTodayResponse } from '@vetor-wallet/shared';
+import type { MarketQuote, MarketSearchResponse, MarketTodayResponse } from '@vetor-wallet/shared';
 
 const router = Router();
 const query = createSqliteQuery(db);
@@ -43,6 +50,33 @@ router.get(
       asOf = stored.asOf;
     }
     const body: MarketTodayResponse = { ...rankMarketMovers(quotes), asOf };
+    res.json(body);
+  })
+);
+
+/**
+ * Busca por ticker ou nome (T-126): SÓ o catálogo `market_tickers` do banco —
+ * nenhuma chamada à brapi, não gasta cota. Até 8 resultados (ticker começando
+ * > ticker contendo > nome), sem acento e sem diferença de caixa.
+ * 400 quando `q` não é um único texto, passa de 40 caracteres ou tem menos de
+ * 2 caracteres. Catálogo vazio → `catalogEmpty: true` (a coleta já é disparada
+ * pelo gatilho das requisições autenticadas). Não exporta a base bruta.
+ */
+router.get(
+  '/search',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = req.query.q;
+    if (
+      typeof q !== 'string' ||
+      q.length > MAX_SEARCH_LENGTH ||
+      normalizeSearchText(q).length < MIN_SEARCH_LENGTH
+    ) {
+      res.status(400).json({
+        error: `Digite de ${MIN_SEARCH_LENGTH} a ${MAX_SEARCH_LENGTH} caracteres para buscar`,
+      });
+      return;
+    }
+    const body: MarketSearchResponse = await searchMarketTickers({ query, text: q });
     res.json(body);
   })
 );
