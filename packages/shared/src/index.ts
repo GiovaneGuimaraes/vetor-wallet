@@ -158,6 +158,21 @@ export interface MarketQuote {
   sector: string | null;
 }
 
+/** Um resultado de `GET /api/market/search` (T-126). */
+export interface MarketSearchResult {
+  ticker: string;
+  name: string | null;
+  /** Vocabulário da brapi (`stock`, `fund`, `bdr`); `null` se desconhecido. */
+  assetType: string | null;
+}
+
+/** Resposta de `GET /api/market/search?q=`. */
+export interface MarketSearchResponse {
+  results: MarketSearchResult[];
+  /** Catálogo vazio (banco novo antes da 1ª coleta). */
+  catalogEmpty: boolean;
+}
+
 /** Resposta de `GET /api/market/today`. */
 export interface MarketTodayResponse {
   /** Maiores altas do dia (variação % decrescente). */

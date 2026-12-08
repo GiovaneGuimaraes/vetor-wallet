@@ -21,6 +21,7 @@ import { MarketToday } from '../components/MarketToday';
 import { ResponsiveChart } from '../components/ResponsiveChart';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { StockChartModal } from '../components/StockChartModal';
+import { MarketSearch } from '../components/MarketSearch';
 import { useShellContext } from '../layout/ShellContext';
 import { decideWalletFlow } from './walletFlow';
 import { DEFAULT_STOCKS_TAB, STOCKS_TABS, parseStocksTab, type StocksTab } from './stocksTabs';
@@ -493,6 +494,8 @@ export function DashboardPage() {
           {/* Mercado: dado público, independe da carteira (falha isolada no
               componente). Lista de acompanhamento/descoberta entram aqui como
               novas seções, ao lado de `MarketToday`. */}
+          {/* T-126: busca por nome/ticker (só o banco). Escolher abre o gráfico. */}
+          <MarketSearch onSelect={(ticker, name) => setChartTarget({ ticker, name })} />
           <MarketToday
             positions={walletSummary?.positions ?? null}
             onSelectTicker={(ticker, name) => setChartTarget({ ticker, name })}

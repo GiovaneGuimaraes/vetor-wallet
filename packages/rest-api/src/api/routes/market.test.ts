@@ -161,6 +161,94 @@ describe('GET /api/market/today', () => {
   });
 });
 
+describe('GET /api/market/search (T-126)', () => {
+  let app: Express;
+  let agent: ReturnType<typeof request.agent>;
+
+  beforeAll(async () => {
+    app = await makeApp();
+    agent = request.agent(app);
+    await agent
+      .post('/api/auth/register')
+      .send({ email: 'market-search@test.com', password: 'password123' });
+    await db.execute('DELETE FROM market_tickers');
+  });
+
+  const seed = async (rows: Array<[string, string | null, string]>) => {
+    await db.execute('DELETE FROM market_tickers');
+    for (const [t, n, a] of rows) {
+      await db.execute({
+        sql: `INSERT INTO market_tickers (ticker, name, asset_type, updated_at) VALUES (?, ?, ?, 'x')`,
+        args: [t, n, a],
+      });
+    }
+  };
+  const tickers = (body: { results: Array<{ ticker: string }> }) =>
+    body.results.map((r) => r.ticker);
+
+  it('exige autenticação (401)', async () => {
+    expect((await request(app).get('/api/market/search?q=petr')).status).toBe(401);
+  });
+
+  it('q inválida → 400 (ausente, curta, só espaços, longa, repetida)', async () => {
+    for (const url of [
+      '/api/market/search',
+      '/api/market/search?q=p',
+      '/api/market/search?q=%20%20p%20',
+      `/api/market/search?q=${'a'.repeat(41)}`,
+      '/api/market/search?q=ab&q=cd',
+    ]) {
+      const res = await agent.get(url);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBeTruthy();
+    }
+  });
+
+  it('catálogo vazio → catalogEmpty', async () => {
+    await db.execute('DELETE FROM market_tickers');
+    const res = await agent.get('/api/market/search?q=petr');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ results: [], catalogEmpty: true });
+  });
+
+  it('ordena ticker começando > ticker contendo > nome, sem acento e sem caixa', async () => {
+    await seed([
+      ['ITUB4', 'Itaú Unibanco', 'stock'],
+      ['XPETR3', 'Outra', 'stock'],
+      ['PETR4', 'Petróleo Brasileiro', 'stock'],
+      ['PETR3', 'Petróleo Brasileiro ON', 'stock'],
+      ['BBAS3', 'Banco do Brasil PETR', 'stock'],
+    ]);
+    const res = await agent.get('/api/market/search?q=PeTr');
+    expect(res.status).toBe(200);
+    expect(res.body.catalogEmpty).toBe(false);
+    expect(tickers(res.body)).toEqual(['PETR3', 'PETR4', 'XPETR3', 'BBAS3']);
+    expect(res.body.results[1]).toEqual({
+      ticker: 'PETR4',
+      name: 'Petróleo Brasileiro',
+      assetType: 'stock',
+    });
+    const byName = await agent.get('/api/market/search?q=ITAU');
+    expect(tickers(byName.body)).toEqual(['ITUB4']);
+  });
+
+  it('limita a 8 resultados e não chama a brapi', async () => {
+    await seed(Array.from({ length: 12 }, (_, i) => [`ABCD${i + 10}`, null, 'stock']));
+    const calls = historyCalls.length;
+    const res = await agent.get('/api/market/search?q=abc');
+    expect(res.body.results).toHaveLength(8);
+    expect(historyCalls.length).toBe(calls);
+  });
+
+  it('texto com aspas não vira SQL (consulta parametrizada)', async () => {
+    const res = await agent.get(
+      `/api/market/search?q=${encodeURIComponent("x'; DROP TABLE users;--")}`
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.results).toEqual([]);
+  });
+});
+
 describe('GET /api/market/history/:ticker (T-125c: banco primeiro)', () => {
   let app: Express;
   let agent: ReturnType<typeof request.agent>;
