@@ -21,6 +21,9 @@ export interface RankMarketTickersParams {
   limit: number;
 }
 
+/** Mercado fracionário (`PETR4F`): duplica o ativo e só polui as sugestões. */
+const FRACTIONAL_RE = /^[A-Z]{4}\d{1,2}F$/;
+
 /**
  * Ordem: ticker começando pelo texto (`PETR` → `PETR4`), ticker contendo, nome
  * começando, nome contendo. Dentro de cada grupo: ticker mais curto, depois
@@ -30,6 +33,7 @@ export function rankMarketTickers(params: RankMarketTickersParams): MarketTicker
   const { rows, text, limit } = params;
   const scored: Array<{ tier: number; row: MarketTickerRow }> = [];
   for (const row of rows) {
+    if (FRACTIONAL_RE.test(row.ticker)) continue;
     const ticker = normalizeSearchText(row.ticker);
     const name = normalizeSearchText(row.name ?? '');
     let tier: number;

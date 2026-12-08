@@ -695,6 +695,8 @@
 .vw-msearch-input {
   width: 100%;
   box-sizing: border-box;
+  padding: 9px 12px;
+  font-size: 14px;
 }
 
 .vw-msearch-pop {

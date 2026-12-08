@@ -50,6 +50,21 @@ describe('rankMarketTickers', () => {
     ]);
   });
 
+  it('ignora o mercado fracionário (PETR4F), mas não tickers que só terminam em F', () => {
+    const out = rankMarketTickers({
+      rows: [
+        row('PETR4F', 'x'),
+        row('PETR3F', 'x'),
+        row('PETR4', 'x'),
+        row('BRKM5', 'x'),
+        row('XPLF11', 'x'),
+      ],
+      text: 'p',
+      limit: 10,
+    });
+    expect(out.map((r) => r.ticker)).toEqual(['PETR4', 'XPLF11']);
+  });
+
   it('respeita o limite e devolve vazio sem correspondência', () => {
     expect(rankMarketTickers({ rows, text: 'petr', limit: 2 })).toHaveLength(2);
     expect(rankMarketTickers({ rows, text: 'zzzz', limit: 5 })).toEqual([]);
